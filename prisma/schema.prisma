@@ -1,0 +1,41 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Client {
+  id        String   @id @default(uuid())
+  name      String
+  document  String   @unique
+  phone     String
+  email     String   @unique
+  status    String   @default("Ativo")
+  createdAt DateTime @default(now())
+}
+
+model Technician {
+  id      String    @id @default(uuid())
+  auvoId  String    @unique
+  name    String
+  services Service[]
+}
+
+model Service {
+  id                  String      @id @default(uuid())
+  clientName          String
+  status              String      @default("PENDING")
+  technicianId        String?
+  technician          Technician? @relation(fields: [technicianId], references: [id])
+  
+  // Avaliações solicitadas no escopo
+  rating_punctuality  Int?
+  rating_presentation Int?
+  rating_technical    Int?
+  rating_cleanliness  Int?
+}
+
+model Course {
+  id    String @id @default(uuid())
+  title String
+  link  String
+}
