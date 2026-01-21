@@ -97,3 +97,10 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`🚀 Servidor Get Air rodando na porta ${PORT}`);
 });
+
+app.get('/admin/clients/:id', adminController.getClientDetails);
+app.get('/admin/technicians', adminController.getAllTechnicians);
+app.get('/admin/technicians/:id', adminController.getTechnicianDetails);
+app.get('/admin/faq', adminController.getFAQ);
+app.post('/admin/faq', adminController.createFAQ);
+app.patch('/admin/finance/refund/:id', adminController.refundTransaction);

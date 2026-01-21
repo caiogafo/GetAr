@@ -3,39 +3,124 @@ datasource db {
   url      = "file:./dev.db"
 }
 
+generator client {
+  provider = "prisma-client-js"
+}
+
 model Client {
-  id        String   @id @default(uuid())
-  name      String
-  document  String   @unique
-  phone     String
-  email     String   @unique
-  status    String   @default("Ativo")
-  createdAt DateTime @default(now())
+  id         String   @id @default(uuid())
+  name       String
+  document   String   @unique
+  email      String   @unique
+  phone      String
+  profile    String   @default("Usuário")
+  status     String   @default("Ativo")
+  
+  // Endereço
+  street     String?
+  number     String?
+  district   String?
+  zipCode    String?
+  city       String?
+  state      String?
+
+  services   Service[]
+  contracts  PmocContract[] // ADICIONE ESTA LINHA para corrigir o erro P1012
+  createdAt  DateTime  @default(now())
 }
 
 model Technician {
-  id      String    @id @default(uuid())
-  auvoId  String    @unique
-  name    String
-  services Service[]
+  id         String    @id @default(uuid())
+  auvoId     String    @unique
+  name       String
+  services   Service[]
 }
 
 model Service {
   id                  String      @id @default(uuid())
-  clientName          String
-  status              String      @default("PENDING")
+  status              String      @default("Iniciado")
+  value               Float       @default(0.0)
+  type                String      @default("Manutenção")
+  clientId            String
+  client              Client      @relation(fields: [clientId], references: [id])
   technicianId        String?
   technician          Technician? @relation(fields: [technicianId], references: [id])
-  
-  // Avaliações solicitadas no escopo
-  rating_punctuality  Int?
-  rating_presentation Int?
-  rating_technical    Int?
-  rating_cleanliness  Int?
+  createdAt           DateTime    @default(now())
 }
 
-model Course {
-  id    String @id @default(uuid())
-  title String
-  link  String
+model PmocContract {
+  id              String      @id @default(uuid())
+  orderNumber     String      @unique 
+  status          String      @default("Visita técnica")
+  observation     String?
+  clientId        String
+  client          Client      @relation(fields: [clientId], references: [id])
+  items           ProposalItem[]
+  equipments      Equipment[]
+  schedules       Appointment[]
+  createdAt       DateTime    @default(now())
+}
+
+model ProposalItem {
+  id             String       @id @default(uuid())
+  description    String
+  quantity       Int
+  unitPrice      Float
+  pmocId         String
+  pmoc           PmocContract @relation(fields: [pmocId], references: [id])
+}
+
+model Equipment {
+  id             String       @id @default(uuid())
+  name           String       
+  pmocId         String
+  pmoc           PmocContract @relation(fields: [pmocId], references: [id])
+}
+
+model Appointment {
+  id             String       @id @default(uuid())
+  date           DateTime
+  startTime      String
+  endTime        String
+  status         String       @default("Pendente")
+  observation    String?      // Para o modal de Visualizar Status
+  images         String?      // Links das fotos (separados por vírgula)
+  pmocId         String
+  pmoc           PmocContract @relation(fields: [pmocId], references: [id])
+}
+
+model Transaction {
+  id              String   @id @default(uuid())
+  date            DateTime @default(now())
+  userName        String   
+  serviceType     String   
+  orderCode       String   
+  totalAmount     Float    
+  collectedAmount Float    
+  status          String   @default("Concluído")
+}
+
+model Settings {
+  id             String   @id @default(uuid())
+  // Meus Dados (Figma)
+  razosocial     String?
+  cnpj           String?
+  email          String?
+  telefone       String?
+  responsavel    String?
+  
+  // Endereço (Figma)
+  logradouro     String?
+  numero         String?
+  bairro         String?
+  cep            String?
+  cidade         String?
+  estado         String?
+}
+
+model FAQ {
+  id             String   @id @default(uuid())
+  question       String
+  answer         String
+  createdAt      DateTime @default(now())
 }
