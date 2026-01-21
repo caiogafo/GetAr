@@ -124,3 +124,30 @@ model FAQ {
   answer         String
   createdAt      DateTime @default(now())
 }
+
+model User {
+  id               String   @id @default(uuid())
+  role             String   // "CLIENTE" ou "TECNICO"
+  name             String
+  document         String   @unique // CPF ou CNPJ
+  birthDate        String?
+  email            String   @unique
+  phone            String
+  altPhone         String?
+  photo            String?
+  verificationToken String? // Para guardar o código de 4 dígitos
+
+  // Dados de Endereço
+  cep              String
+  address          String
+  number           String
+  complement       String?
+  neighborhood     String
+  city             String
+  state            String
+  addressNickname  String?  // Ex: "Casa", "Trabalho"
+  
+  password         String
+  isVerified       Boolean  @default(false) // Status da validação por e-mail
+  createdAt        DateTime @default(now())
+}
