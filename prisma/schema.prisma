@@ -1,3 +1,4 @@
+// Configurações Globais
 datasource db {
   provider = "sqlite"
   url      = "file:./dev.db"
@@ -7,6 +8,163 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// ==========================================
+// SISTEMA MOBILE (USUÁRIOS E APP)
+// ==========================================
+
+model User {
+  id                String   @id @default(uuid())
+  role              String   // "CLIENTE" ou "TECNICO"
+  name              String
+  document          String   @unique // CPF ou CNPJ
+  birthDate         String?
+  email             String   @unique
+  phone             String
+  altPhone          String?
+  photo             String?
+  verificationToken String? 
+  password          String
+  isVerified        Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  // Endereço
+  cep               String
+  address           String
+  number            String
+  complement        String?
+  neighborhood      String
+  city              String
+  state             String
+  addressNickname   String?  // Ex: "Casa", "Trabalho"
+
+  // Relações do App
+  clientServices    Service[]      @relation("ClientServices")
+  techOffers        ServiceOffer[] @relation("TechOffers")
+  pmocRequests      PmocRequest[]
+  
+  // CORREÇÃO: Adicionado o relacionamento inverso para Cartões e Carteira
+  cards             Card[]
+  wallet            Wallet?
+
+  pmocOffers        PmocOffer[]    @relation("TechPmocOffers")
+}
+
+// ==========================================
+// FLUXO DE SERVIÇO AVULSO (COM BIOMETRIA)
+// ==========================================
+
+model Service {
+  id                String         @id @default(uuid())
+  status            String         @default("Aguardando Orçamentos")
+  type              String         // Ex: "Manutenção"
+  description       String?        
+  value             Float          @default(0.0)
+  scheduledDate     String?        
+  period            String?        
+  startTime         String?        
+  
+  // Controle Biométrico e Auditoria
+  biometricCheckIn  Boolean        @default(false)
+  biometricCheckOut Boolean        @default(false)
+  checkInAt         DateTime?
+  checkOutAt        DateTime?
+
+  // Relacionamentos
+  clientId          String
+  client            User           @relation("ClientServices", fields: [clientId], references: [id])
+  technicianId      String?
+  
+  photos            ServicePhoto[] 
+  offers            ServiceOffer[]
+  rating            Rating?
+  
+  // CORREÇÃO: Adicionado o relacionamento inverso para Pagamento
+  payment           Payment?
+  
+  createdAt         DateTime       @default(now())
+}
+
+model ServiceOffer {
+  id           String   @id @default(uuid())
+  value        Float    
+  comment      String?  
+  status       String   @default("Pendente")
+  
+  technicianId String
+  technician   User     @relation("TechOffers", fields: [technicianId], references: [id])
+  serviceId    String
+  service      Service  @relation(fields: [serviceId], references: [id])
+}
+
+model ServicePhoto {
+  id        String   @id @default(uuid())
+  url       String
+  serviceId String
+  service   Service  @relation(fields: [serviceId], references: [id])
+}
+
+model Rating {
+  id           String   @id @default(uuid())
+  stars        Int      // 1 a 5
+  comment      String?  
+  tags         String?  // Ex: "Profissional, Educado"
+  
+  serviceId    String   @unique
+  service      Service  @relation(fields: [serviceId], references: [id])
+}
+
+// ==========================================
+// FLUXO DE PMOC (CONTRATOS APP)
+// ==========================================
+
+model PmocRequest {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id])
+  
+  // Etapa 1: Dados da Empresa
+  cnpj             String
+  companyName      String   // "Nome fantasia"
+  cep              String
+  address          String
+  number           String
+  complement       String?
+  neighborhood     String
+  city             String
+  state            String
+
+  // Etapa 2: Dados Técnicos (Inicialmente nulos até o passo 2)
+  contractDuration String?  // Ex: "2 anos"
+  maintenanceType  String?  // Ex: "Preventiva"
+  observations     String?
+  status           String   @default("Rascunho") // Rascunho -> Pendente -> Em Análise
+
+  equipments       PmocRequestEquipment[]
+  photos           PmocRequestPhoto[]
+  createdAt        DateTime @default(now())
+
+  offers            PmocOffer[]
+}
+
+model PmocRequestEquipment {
+  id            String      @id @default(uuid())
+  type          String      // Ex: "Ar-condicionado VRF"
+  quantity      Int
+  pmocRequestId String
+  pmocRequest   PmocRequest @relation(fields: [pmocRequestId], references: [id])
+}
+
+model PmocRequestPhoto {
+  id            String      @id @default(uuid())
+  url           String
+  pmocRequestId String
+  pmocRequest   PmocRequest @relation(fields: [pmocRequestId], references: [id])
+}
+
+// ==========================================
+// SISTEMA WEB GERENCIAL (LEGADO)
+// ==========================================
+
 model Client {
   id         String   @id @default(uuid())
   name       String
@@ -15,8 +173,6 @@ model Client {
   phone      String
   profile    String   @default("Usuário")
   status     String   @default("Ativo")
-  
-  // Endereço
   street     String?
   number     String?
   district   String?
@@ -24,8 +180,8 @@ model Client {
   city       String?
   state      String?
 
-  services   Service[]
-  contracts  PmocContract[] // ADICIONE ESTA LINHA para corrigir o erro P1012
+  services   LegacyService[]
+  contracts  PmocContract[]
   createdAt  DateTime  @default(now())
 }
 
@@ -33,32 +189,32 @@ model Technician {
   id         String    @id @default(uuid())
   auvoId     String    @unique
   name       String
-  services   Service[]
+  services   LegacyService[]
 }
 
-model Service {
-  id                  String      @id @default(uuid())
-  status              String      @default("Iniciado")
-  value               Float       @default(0.0)
-  type                String      @default("Manutenção")
-  clientId            String
-  client              Client      @relation(fields: [clientId], references: [id])
-  technicianId        String?
-  technician          Technician? @relation(fields: [technicianId], references: [id])
-  createdAt           DateTime    @default(now())
+model LegacyService {
+  id              String      @id @default(uuid())
+  status          String      @default("Iniciado")
+  value           Float       @default(0.0)
+  type            String      @default("Manutenção")
+  clientId        String
+  client          Client      @relation(fields: [clientId], references: [id])
+  technicianId    String?
+  technician      Technician? @relation(fields: [technicianId], references: [id])
+  createdAt       DateTime    @default(now())
 }
 
 model PmocContract {
-  id              String      @id @default(uuid())
-  orderNumber     String      @unique 
-  status          String      @default("Visita técnica")
+  id              String       @id @default(uuid())
+  orderNumber     String       @unique 
+  status          String       @default("Visita técnica")
   observation     String?
   clientId        String
-  client          Client      @relation(fields: [clientId], references: [id])
+  client          Client       @relation(fields: [clientId], references: [id])
   items           ProposalItem[]
   equipments      Equipment[]
   schedules       Appointment[]
-  createdAt       DateTime    @default(now())
+  createdAt       DateTime     @default(now())
 }
 
 model ProposalItem {
@@ -83,11 +239,15 @@ model Appointment {
   startTime      String
   endTime        String
   status         String       @default("Pendente")
-  observation    String?      // Para o modal de Visualizar Status
-  images         String?      // Links das fotos (separados por vírgula)
+  observation    String?      
+  images         String?      
   pmocId         String
   pmoc           PmocContract @relation(fields: [pmocId], references: [id])
 }
+
+// ==========================================
+// FINANCEIRO E CONFIGURAÇÕES
+// ==========================================
 
 model Transaction {
   id              String   @id @default(uuid())
@@ -100,16 +260,20 @@ model Transaction {
   status          String   @default("Concluído")
 }
 
+model FAQ {
+  id             String   @id @default(uuid())
+  question       String
+  answer         String
+  createdAt      DateTime @default(now())
+}
+
 model Settings {
   id             String   @id @default(uuid())
-  // Meus Dados (Figma)
   razosocial     String?
   cnpj           String?
   email          String?
   telefone       String?
   responsavel    String?
-  
-  // Endereço (Figma)
   logradouro     String?
   numero         String?
   bairro         String?
@@ -118,36 +282,71 @@ model Settings {
   estado         String?
 }
 
-model FAQ {
-  id             String   @id @default(uuid())
-  question       String
-  answer         String
-  createdAt      DateTime @default(now())
+// ==========================================
+// CARTÃO E PAGAMENTOS
+// ==========================================
+
+model Card {
+  id            String   @id @default(uuid())
+  lastFour      String   
+  brand         String   
+  holderName    String
+  expiryDate    String   
+  token         String   
+  
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  createdAt     DateTime @default(now())
 }
 
-model User {
-  id               String   @id @default(uuid())
-  role             String   // "CLIENTE" ou "TECNICO"
-  name             String
-  document         String   @unique // CPF ou CNPJ
-  birthDate        String?
-  email            String   @unique
-  phone            String
-  altPhone         String?
-  photo            String?
-  verificationToken String? // Para guardar o código de 4 dígitos
-
-  // Dados de Endereço
-  cep              String
-  address          String
-  number           String
-  complement       String?
-  neighborhood     String
-  city             String
-  state            String
-  addressNickname  String?  // Ex: "Casa", "Trabalho"
+model Payment {
+  id              String   @id @default(uuid())
+  amount          Float    
+  installments    Int      @default(1)
+  status          String   @default("Pendente") 
   
-  password         String
-  isVerified       Boolean  @default(false) // Status da validação por e-mail
-  createdAt        DateTime @default(now())
+  serviceId       String   @unique
+  service         Service  @relation(fields: [serviceId], references: [id])
+  createdAt       DateTime @default(now())
+}
+
+// ==========================================
+// CARTEIRA DIGITAL E MOVIMENTAÇÕES
+// ==========================================
+
+model Wallet {
+  id           String   @id @default(uuid())
+  balance      Float    @default(0.0)
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id])
+  updatedAt    DateTime @updatedAt
+  
+  // CORREÇÃO: Adicionado o relacionamento inverso para Transações
+  transactions CashTransaction[]
+}
+
+model CashTransaction {
+  id           String   @id @default(uuid())
+  amount       Float    // Valor da transação
+  type         String   // "CREDIT" (entrada) ou "DEBIT" (saída)
+  description  String   // Ex: "Pagamento serviço #123"
+  
+  walletId     String
+  wallet       Wallet   @relation(fields: [walletId], references: [id])
+  createdAt    DateTime @default(now())
+}
+
+model PmocOffer {
+  id            String      @id @default(uuid())
+  monthlyValue  Float       // Valor MENSAL proposto
+  comment       String?     // Ex: "Inclui limpeza química a cada 3 meses"
+  status        String      @default("Pendente") // Pendente, Aceito, Rejeitado
+  
+  technicianId  String
+  technician    User        @relation("TechPmocOffers", fields: [technicianId], references: [id])
+  
+  pmocRequestId String
+  pmocRequest   PmocRequest @relation(fields: [pmocRequestId], references: [id])
+  
+  createdAt     DateTime    @default(now())
 }

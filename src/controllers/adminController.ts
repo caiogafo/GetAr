@@ -25,6 +25,38 @@ export const getDashboardData = async (req: Request, res: Response) => {
   }
 };
 
+// Lista clientes com busca opcional (query string ?search=...)
+export const getClientsWithSearch = async (req: Request, res: Response) => {
+  const { search } = req.query;
+  
+  try {
+    let clients;
+    
+    if (search) {
+      // SQLite não suporta mode: 'insensitive', então buscamos normalmente
+      clients = await prisma.client.findMany({
+        where: {
+          OR: [
+            { name: { contains: search as string } },
+            { email: { contains: search as string } },
+            { document: { contains: search as string } },
+            { phone: { contains: search as string } }
+          ]
+        },
+        orderBy: { createdAt: 'desc' }
+      });
+    } else {
+      clients = await prisma.client.findMany({
+        orderBy: { createdAt: 'desc' }
+      });
+    }
+    
+    res.json(clients);
+  } catch (error) {
+    res.status(500).json({ error: "Erro ao buscar clientes" });
+  }
+};
+
 // Rota para a tela "Detalhes do Usuário" (Figma)
 export const getClientDetails = async (req: Request, res: Response) => {
   const { id } = req.params;

@@ -147,3 +147,36 @@ export const updatePassword = async (req: Request, res: Response) => {
     return res.status(500).json({ error: "Erro ao atualizar senha final." });
   }
 };
+
+export const getUserProfile = async (req: Request, res: Response) => {
+  const { id } = req.params;
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: {
+        name: true,
+        email: true,
+        photo: true,
+        role: true,
+        phone: true,
+        address: true,
+        // Não selecionamos a 'password' por segurança!
+      }
+    });
+
+    if (!user) {
+      return res.status(404).json({ error: "Usuário não encontrado." });
+    }
+
+    // Montamos a URL completa da foto para o app conseguir exibir
+    const profileData = {
+      ...user,
+      photoUrl: user.photo ? `http://localhost:3000/uploads/${user.photo}` : null
+    };
+
+    return res.json(profileData);
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao buscar perfil." });
+  }
+};
