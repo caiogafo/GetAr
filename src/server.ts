@@ -1,9 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import swaggerJsDoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import path from 'path';
+import swaggerDocument from '../swagger.json';
 
 // Controllers
 import * as adminController from './controllers/adminController';
@@ -32,476 +32,377 @@ app.use(cors());
 app.use(express.json()); 
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
-// 3. Configuração do Swagger
-const swaggerOptions = {
-  swaggerDefinition: {
-    openapi: '3.0.0',
-    info: {
-      title: 'Get Air - API Gerencial',
-      version: '1.0.0',
-      description: 'Documentação das rotas para o sistema Web Gerencial e Mobile',
-    },
-    servers: [{ url: `http://localhost:${PORT}` }],
-    paths: {
-      "/health": {
-        "get": {
-          "tags": ["Sistema"],
-          "summary": "Verifica saúde do sistema",
-          "responses": { "200": { "description": "Sistema online" } }
-        }
-      },
-      "/admin/dashboard": {
-        "get": {
-          "tags": ["Admin - Gerencial"],
-          "summary": "Dados do dashboard administrativo",
-          "responses": { "200": { "description": "Dados do dashboard" } }
-        }
-      },
-      "/admin/clients": {
-        "get": {
-          "tags": ["Admin - Gerencial"],
-          "summary": "Lista clientes com busca opcional",
-          "parameters": [
-            { "in": "query", "name": "search", "required": false, "schema": { "type": "string" }, "description": "Busca por nome, email, documento ou telefone" }
-          ],
-          "responses": { "200": { "description": "Lista de clientes" } }
-        }
-      },
-      "/admin/clients/{id}": {
-        "get": {
-          "tags": ["Admin - Gerencial"],
-          "summary": "Detalhes de um cliente",
-          "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
-          "responses": { "200": { "description": "Detalhes do cliente" } }
-        }
-      },
-      "/admin/technicians": {
-        "get": {
-          "tags": ["Admin - Gerencial"],
-          "summary": "Lista todos os técnicos",
-          "responses": { "200": { "description": "Lista de técnicos" } }
-        }
-      },
-      "/admin/faq": {
-        "get": {
-          "tags": ["Admin - Gerencial"],
-          "summary": "Lista perguntas frequentes",
-          "responses": { "200": { "description": "Lista de FAQs" } }
-        },
-        "post": {
-          "tags": ["Admin - Gerencial"],
-          "summary": "Cria uma nova FAQ",
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "question": { "type": "string" },
-                    "answer": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "201": { "description": "FAQ criada" } }
-        }
-      },
-      "/admin/finance/refund/{id}": {
-        "patch": {
-          "tags": ["Admin - Gerencial"],
-          "summary": "Estorna uma transação",
-          "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
-          "responses": { "200": { "description": "Transação estornada" } }
-        }
-      },
-      "/mobile/register": {
-        "post": {
-          "tags": ["Mobile - Auth"],
-          "summary": "Registra um novo usuário",
-          "requestBody": {
-            "content": {
-              "multipart/form-data": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "photo": { "type": "string", "format": "binary" },
-                    "name": { "type": "string" },
-                    "email": { "type": "string" },
-                    "password": { "type": "string" },
-                    "document": { "type": "string" },
-                    "phone": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "201": { "description": "Usuário criado" } }
-        }
-      },
-      "/mobile/login": {
-        "post": {
-          "tags": ["Mobile - Auth"],
-          "summary": "Login do usuário",
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "email": { "type": "string" },
-                    "password": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "200": { "description": "Login realizado" } }
-        }
-      },
-      "/mobile/verify-token": {
-        "post": {
-          "tags": ["Mobile - Auth"],
-          "summary": "Verifica token de autenticação",
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "token": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "200": { "description": "Token válido" } }
-        }
-      },
-      "/mobile/update-password": {
-        "patch": {
-          "tags": ["Mobile - Auth"],
-          "summary": "Atualiza senha do usuário",
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "userId": { "type": "string" },
-                    "oldPassword": { "type": "string" },
-                    "newPassword": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "200": { "description": "Senha atualizada" } }
-        }
-      },
-      "/mobile/profile/{id}": {
-        "get": {
-          "tags": ["Mobile - Auth"],
-          "summary": "Busca perfil do usuário",
-          "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
-          "responses": { "200": { "description": "Perfil do usuário" } }
-        }
-      },
-      "/mobile/techs/nearby": {
-        "get": {
-          "tags": ["Mobile - Serviços"],
-          "summary": "Busca técnicos próximos",
-          "responses": { "200": { "description": "Lista de técnicos próximos" } }
-        }
-      },
-      "/mobile/services/request": {
-        "post": {
-          "tags": ["Mobile - Serviços"],
-          "summary": "Cria um novo pedido de serviço",
-          "requestBody": {
-            "content": {
-              "multipart/form-data": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "clientId": { "type": "string" },
-                    "type": { "type": "string" },
-                    "description": { "type": "string" },
-                    "scheduledDate": { "type": "string" },
-                    "period": { "type": "string" },
-                    "startTime": { "type": "string" },
-                    "photos": { "type": "array", "items": { "type": "string", "format": "binary" } }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "201": { "description": "Pedido criado" } }
-        }
-      },
-      "/mobile/services/{serviceId}/offers": {
-        "get": {
-          "tags": ["Mobile - Serviços"],
-          "summary": "Lista orçamentos de um serviço",
-          "parameters": [{ "in": "path", "name": "serviceId", "required": true, "schema": { "type": "string" } }],
-          "responses": { "200": { "description": "Lista de orçamentos" } }
-        }
-      },
-      "/mobile/services/accept/{offerId}": {
-        "patch": {
-          "tags": ["Mobile - Serviços"],
-          "summary": "Aceita um orçamento",
-          "parameters": [{ "in": "path", "name": "offerId", "required": true, "schema": { "type": "string" } }],
-          "responses": { "200": { "description": "Orçamento aceito" } }
-        }
-      },
-      "/mobile/services/arrive/{id}": {
-        "patch": {
-          "tags": ["Mobile - Serviços"],
-          "summary": "Confirma chegada do técnico (com biometria)",
-          "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "biometricValidated": { "type": "boolean" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "200": { "description": "Chegada confirmada" } }
-        }
-      },
-      "/mobile/services/complete/{id}": {
-        "patch": {
-          "tags": ["Mobile - Serviços"],
-          "summary": "Finaliza serviço (com biometria)",
-          "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "techValidated": { "type": "boolean" },
-                    "clientValidated": { "type": "boolean" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "200": { "description": "Serviço finalizado" } }
-        }
-      },
-      "/mobile/services/rate": {
-        "post": {
-          "tags": ["Mobile - Serviços"],
-          "summary": "Avalia um serviço",
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "serviceId": { "type": "string" },
-                    "stars": { "type": "integer" },
-                    "comment": { "type": "string" },
-                    "tags": { "type": "string" },
-                    "clientId": { "type": "string" },
-                    "technicianId": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "201": { "description": "Avaliação criada" } }
-        }
-      },
-      "/mobile/payments/process": {
-        "post": {
-          "tags": ["Mobile - Financeiro"],
-          "summary": "Processa um pagamento",
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "serviceId": { "type": "string" },
-                    "cardId": { "type": "string" },
-                    "amount": { "type": "number" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "200": { "description": "Pagamento processado" } }
-        }
-      },
-      "/mobile/cards": {
-        "post": {
-          "tags": ["Mobile - Financeiro"],
-          "summary": "Salva um cartão",
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "userId": { "type": "string" },
-                    "cardNumber": { "type": "string" },
-                    "cardHolder": { "type": "string" },
-                    "expiryDate": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "201": { "description": "Cartão salvo" } }
-        }
-      },
-      "/mobile/cards/{userId}": {
-        "get": {
-          "tags": ["Mobile - Financeiro"],
-          "summary": "Lista cartões do usuário",
-          "parameters": [{ "in": "path", "name": "userId", "required": true, "schema": { "type": "string" } }],
-          "responses": { "200": { "description": "Lista de cartões" } }
-        }
-      },
-      "/mobile/cash/statement/{userId}": {
-        "get": {
-          "tags": ["Mobile - Get.Cash"],
-          "summary": "Extrato de saldo e transações",
-          "parameters": [{ "in": "path", "name": "userId", "required": true, "schema": { "type": "string" } }],
-          "responses": { "200": { "description": "Extrato do usuário" } }
-        }
-      },
-      "/mobile/pmoc/step1": {
-        "post": {
-          "tags": ["Mobile - PMOC"],
-          "summary": "Cria solicitação PMOC - Etapa 1",
-          "requestBody": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "userId": { "type": "string" },
-                    "cnpj": { "type": "string" },
-                    "companyName": { "type": "string" },
-                    "cep": { "type": "string" },
-                    "address": { "type": "string" },
-                    "number": { "type": "string" },
-                    "neighborhood": { "type": "string" },
-                    "city": { "type": "string" },
-                    "state": { "type": "string" },
-                    "contractDuration": { "type": "string" },
-                    "maintenanceType": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "201": { "description": "PMOC criado" } }
-        }
-      },
-      "/mobile/pmoc/step2/{id}": {
-        "patch": {
-          "tags": ["Mobile - PMOC"],
-          "summary": "Finaliza solicitação PMOC - Etapa 2",
-          "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
-          "requestBody": {
-            "content": {
-              "multipart/form-data": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "photos": { "type": "array", "items": { "type": "string", "format": "binary" } },
-                    "observations": { "type": "string" }
-                  }
-                }
-              }
-            }
-          },
-          "responses": { "200": { "description": "PMOC finalizado" } }
-        }
-      }
-    }
-  },
-  apis: [], 
-};
-
-const swaggerDocs = swaggerJsDoc(swaggerOptions);
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocs));
+// 2. Configuração do Swagger (Automático)
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
 // ==========================================
 // 3. DEFINIÇÃO DAS ROTAS
 // ==========================================
 
-// --- SAÚDE DO SISTEMA ---
+// ═══════════════════════════════════════════
+// 🔧 SISTEMA - Health Check
+// ═══════════════════════════════════════════
 app.get('/health', (req, res) => {
+  /* #swagger.tags = ['🔧 SISTEMA']
+     #swagger.summary = 'Verifica saúde do sistema'
+     #swagger.responses[200] = { description: 'Sistema online' } */
   res.json({ status: "OK", message: "Get Air API Online" });
 });
 
-// --- ADMIN / GERENCIAL (WEB) ---
-app.get('/admin/dashboard', adminController.getDashboardData);
-app.get('/admin/clients', adminController.getClientsWithSearch);
-app.get('/admin/clients/:id', adminController.getClientDetails);
-app.get('/admin/technicians', adminController.getAllTechnicians);
-app.get('/admin/faq', adminController.getFAQ);      // Listar FAQ no Painel
-app.post('/admin/faq', adminController.createFAQ);  // Criar FAQ no Painel
-app.patch('/admin/finance/refund/:id', adminController.refundTransaction);
+// ═══════════════════════════════════════════
+// 🌐 WEB - ADMIN (PAINEL GERENCIAL)
+// ═══════════════════════════════════════════
 
-// --- MOBILE: AUTENTICAÇÃO & PERFIL ---
-app.post('/mobile/register', upload.single('photo'), authController.registerUser);
-app.post('/mobile/login', authController.login);
-app.post('/mobile/verify-token', authController.verifyToken);
-app.patch('/mobile/update-password', authController.updatePassword);
-app.get('/mobile/profile/:id', authController.getUserProfile);
-app.get('/mobile/address/:userId', addressController.getUserAddresses);
-app.post('/mobile/address', addressController.addAddress);
-app.delete('/mobile/address/:id', addressController.deleteAddress);
-app.patch('/mobile/address/set-default', addressController.setAsDefault);
-app.patch('/mobile/update-password', authController.updatePassword);
-app.get('/mobile/profile/:id', authController.getUserProfile);
-app.patch('/mobile/profile/:id', upload.single('photo'), authController.updateUserProfile);
+app.get('/admin/dashboard', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Dashboard com dados gerenciais' */
+  adminController.getDashboardData(req, res);
+});
 
-// --- MOBILE: SERVIÇOS & EXECUÇÃO ---
-app.get('/mobile/techs/nearby', techController.getNearbyTechs);
-app.post('/mobile/services/request', upload.array('photos', 10), serviceController.createServiceRequest);
-app.get('/mobile/services/:serviceId/offers', serviceController.getServiceOffers);
-app.patch('/mobile/services/accept/:offerId', serviceController.acceptOffer);
-app.patch('/mobile/services/cancel/:id', serviceController.cancelService); // Cancelar Serviço
-app.patch('/mobile/services/arrive/:id', serviceController.confirmArrival); // Confirmar Chegada
-app.patch('/mobile/services/complete/:id', serviceController.completeService); // Finalizar
-app.post('/mobile/services/rate', serviceController.rateService); // Avaliar
+app.get('/admin/clients', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Lista clientes com busca'
+     #swagger.parameters['search'] = { in: 'query', description: 'Busca por nome, email, documento ou telefone' } */
+  adminController.getClientsWithSearch(req, res);
+});
 
-// --- MOBILE: FINANCEIRO ---
-app.post('/mobile/payments/process', paymentController.processPayment);
-app.post('/mobile/cards', paymentController.saveCard);
-app.get('/mobile/cards/:userId', paymentController.getUserCards);
-app.get('/mobile/cash/statement/:userId', cashController.getWalletStatement);
+app.get('/admin/clients/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Detalhes de um cliente específico' */
+  adminController.getClientDetails(req, res);
+});
 
-// --- MOBILE: PMOC (CONTRATOS) ---
-app.post('/mobile/pmoc/step1', pmocController.createPmocInitial);
-app.patch('/mobile/pmoc/step2/:id', upload.array('photos', 10), pmocController.finishPmocRequest);
-app.get('/mobile/pmoc/available', pmocController.getAvailablePmocs); // Mural de Oportunidades
-app.post('/mobile/pmoc/offer', pmocController.makePmocOffer);        // Técnico envia proposta
-app.get('/mobile/pmoc/:id/offers', pmocController.getPmocOffers);    // Cliente vê propostas
-app.patch('/mobile/pmoc/accept/:offerId', pmocController.acceptPmocOffer); // Cliente aceita
+app.post('/admin/clients', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Criar novo cliente' */
+  adminController.createClient(req, res);
+});
 
-// --- MOBILE: ASSINATURAS (PLANOS) ---
-app.get('/mobile/plans', subController.getPlans); // Listar planos (Básico, Business)
-app.post('/mobile/subscribe', subController.subscribeToPlan); // Assinar
-app.get('/mobile/subscription/:userId', subController.getMySubscription); // Ver meu plano/histórico
+app.patch('/admin/clients/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Atualizar dados do cliente' */
+  adminController.updateClient(req, res);
+});
 
-// --- MOBILE: SUPORTE E AJUDA ---
-app.get('/mobile/faq', supportController.getMobileFAQs); // Listar perguntas
-app.post('/mobile/contact', supportController.createSupportTicket); // Enviar mensagem
-app.get('/mobile/legal', supportController.getLegalText); // Termos e Privacidade
+app.delete('/admin/clients/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Deletar cliente' */
+  adminController.deleteClient(req, res);
+});
+
+app.get('/admin/technicians', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Lista todos os técnicos' */
+  adminController.getAllTechnicians(req, res);
+});
+
+app.get('/admin/technicians/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Detalhes de um técnico específico' */
+  adminController.getTechnicianDetails(req, res);
+});
+
+app.patch('/admin/technicians/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Atualizar dados do técnico' */
+  adminController.updateTechnician(req, res);
+});
+
+app.delete('/admin/technicians/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Deletar técnico' */
+  adminController.deleteTechnician(req, res);
+});
+
+app.get('/admin/finance', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Tabela financeira com todas as transações' */
+  adminController.getFinanceTable(req, res);
+});
+
+app.patch('/admin/finance/refund/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Estornar uma transação' */
+  adminController.refundTransaction(req, res);
+});
+
+app.get('/admin/faq', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Listar perguntas frequentes' */
+  adminController.getFAQ(req, res);
+});
+
+app.post('/admin/faq', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Criar nova FAQ' */
+  adminController.createFAQ(req, res);
+});
+
+app.patch('/admin/faq/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Atualizar FAQ' */
+  adminController.updateFAQ(req, res);
+});
+
+app.delete('/admin/faq/:id', (req, res) => {
+  /* #swagger.tags = ['🌐 WEB - ADMIN']
+     #swagger.summary = 'Deletar FAQ' */
+  adminController.deleteFAQ(req, res);
+});
+
+// ═══════════════════════════════════════════
+// 📱 MOBILE - AUTENTICAÇÃO & PERFIL
+// ═══════════════════════════════════════════
+
+app.post('/mobile/register', upload.single('photo'), (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - AUTH']
+     #swagger.summary = 'Registrar novo usuário' */
+  authController.registerUser(req, res);
+});
+
+app.post('/mobile/login', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - AUTH']
+     #swagger.summary = 'Login do usuário' */
+  authController.login(req, res);
+});
+
+app.post('/mobile/verify-token', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - AUTH']
+     #swagger.summary = 'Verificar validade do token' */
+  authController.verifyToken(req, res);
+});
+
+app.patch('/mobile/update-password', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - AUTH']
+     #swagger.summary = 'Atualizar senha do usuário' */
+  authController.updatePassword(req, res);
+});
+
+app.get('/mobile/profile/:id', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - AUTH']
+     #swagger.summary = 'Buscar perfil do usuário' */
+  authController.getUserProfile(req, res);
+});
+
+app.patch('/mobile/profile/:id', upload.single('photo'), (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - AUTH']
+     #swagger.summary = 'Atualizar perfil do usuário' */
+  authController.updateUserProfile(req, res);
+});
+
+// ═══════════════════════════════════════════
+// 📱 MOBILE - ENDEREÇO
+// ═══════════════════════════════════════════
+
+app.get('/mobile/address/:userId', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - ENDEREÇO']
+     #swagger.summary = 'Listar endereços do usuário' */
+  addressController.getUserAddresses(req, res);
+});
+
+app.post('/mobile/address', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - ENDEREÇO']
+     #swagger.summary = 'Adicionar novo endereço' */
+  addressController.addAddress(req, res);
+});
+
+app.delete('/mobile/address/:id', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - ENDEREÇO']
+     #swagger.summary = 'Deletar endereço' */
+  addressController.deleteAddress(req, res);
+});
+
+app.patch('/mobile/address/set-default', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - ENDEREÇO']
+     #swagger.summary = 'Definir endereço como padrão' */
+  addressController.setAsDefault(req, res);
+});
+
+// ═══════════════════════════════════════════
+// 📱 MOBILE - SERVIÇOS
+// ═══════════════════════════════════════════
+
+app.get('/mobile/techs/nearby', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Buscar técnicos próximos ao usuário' */
+  techController.getNearbyTechs(req, res);
+});
+
+app.post('/mobile/services/request', upload.array('photos', 10), (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Criar novo pedido de serviço' */
+  serviceController.createServiceRequest(req, res);
+});
+
+app.get('/mobile/services', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Listar serviços do usuário' */
+  serviceController.getUserServices(req, res);
+});
+
+app.get('/mobile/services/:id', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Detalhes de um serviço específico' */
+  serviceController.getServiceDetails(req, res);
+});
+
+app.get('/mobile/services/:serviceId/offers', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Listar orçamentos de um serviço' */
+  serviceController.getServiceOffers(req, res);
+});
+
+app.patch('/mobile/services/accept/:offerId', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Aceitar orçamento' */
+  serviceController.acceptOffer(req, res);
+});
+
+app.patch('/mobile/services/cancel/:id', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Cancelar serviço' */
+  serviceController.cancelService(req, res);
+});
+
+app.patch('/mobile/services/arrive/:id', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Confirmar chegada do técnico (com biometria)' */
+  serviceController.confirmArrival(req, res);
+});
+
+app.patch('/mobile/services/complete/:id', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Finalizar serviço (com biometria)' */
+  serviceController.completeService(req, res);
+});
+
+app.post('/mobile/services/rate', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SERVIÇOS']
+     #swagger.summary = 'Avaliar um serviço realizado' */
+  serviceController.rateService(req, res);
+});
+
+// ═══════════════════════════════════════════
+// 📱 MOBILE - PAGAMENTO
+// ═══════════════════════════════════════════
+
+app.post('/mobile/payments/process', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PAGAMENTO']
+     #swagger.summary = 'Processar pagamento' */
+  paymentController.processPayment(req, res);
+});
+
+app.post('/mobile/cards', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PAGAMENTO']
+     #swagger.summary = 'Salvar novo cartão' */
+  paymentController.saveCard(req, res);
+});
+
+app.get('/mobile/cards/:userId', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PAGAMENTO']
+     #swagger.summary = 'Listar cartões do usuário' */
+  paymentController.getUserCards(req, res);
+});
+
+// ═══════════════════════════════════════════
+// 📱 MOBILE - CARTEIRA (GET.CASH)
+// ═══════════════════════════════════════════
+
+app.get('/mobile/cash/balance/:userId', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - CARTEIRA (GET.CASH)']
+     #swagger.summary = 'Consultar saldo da carteira' */
+  cashController.getBalance(req, res);
+});
+
+app.get('/mobile/cash/statement/:userId', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - CARTEIRA (GET.CASH)']
+     #swagger.summary = 'Extrato de saldo e transações' */
+  cashController.getWalletStatement(req, res);
+});
+
+// ═══════════════════════════════════════════
+// 📱 MOBILE - PMOC (CONTRATOS)
+// ═══════════════════════════════════════════
+
+app.post('/mobile/pmoc/step1', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PMOC']
+     #swagger.summary = 'Criar solicitação PMOC - Etapa 1' */
+  pmocController.createPmocInitial(req, res);
+});
+
+app.patch('/mobile/pmoc/step2/:id', upload.array('photos', 10), (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PMOC']
+     #swagger.summary = 'Finalizar solicitação PMOC - Etapa 2' */
+  pmocController.finishPmocRequest(req, res);
+});
+
+app.get('/mobile/pmoc/available', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PMOC']
+     #swagger.summary = 'Mural de oportunidades PMOC disponíveis' */
+  pmocController.getAvailablePmocs(req, res);
+});
+
+app.post('/mobile/pmoc/offer', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PMOC']
+     #swagger.summary = 'Técnico envia proposta para PMOC' */
+  pmocController.makePmocOffer(req, res);
+});
+
+app.get('/mobile/pmoc/:id/offers', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PMOC']
+     #swagger.summary = 'Cliente vê propostas para seu PMOC' */
+  pmocController.getPmocOffers(req, res);
+});
+
+app.patch('/mobile/pmoc/accept/:offerId', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PMOC']
+     #swagger.summary = 'Cliente aceita proposta PMOC' */
+  pmocController.acceptPmocOffer(req, res);
+});
+
+// ═══════════════════════════════════════════
+// 📱 MOBILE - PLANOS
+// ═══════════════════════════════════════════
+
+app.get('/mobile/plans', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PLANOS']
+     #swagger.summary = 'Listar planos disponíveis (Básico, Business)' */
+  subController.getPlans(req, res);
+});
+
+app.post('/mobile/subscribe', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PLANOS']
+     #swagger.summary = 'Assinar um plano' */
+  subController.subscribeToPlan(req, res);
+});
+
+app.get('/mobile/subscription/:userId', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - PLANOS']
+     #swagger.summary = 'Ver meu plano e histórico de assinaturas' */
+  subController.getMySubscription(req, res);
+});
+
+// ═══════════════════════════════════════════
+// 📱 MOBILE - SUPORTE
+// ═══════════════════════════════════════════
+
+app.get('/mobile/faq', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SUPORTE']
+     #swagger.summary = 'Listar perguntas frequentes' */
+  supportController.getMobileFAQs(req, res);
+});
+
+app.post('/mobile/contact', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SUPORTE']
+     #swagger.summary = 'Enviar ticket de suporte' */
+  supportController.createSupportTicket(req, res);
+});
+
+app.get('/mobile/legal', (req, res) => {
+  /* #swagger.tags = ['📱 MOBILE - SUPORTE']
+     #swagger.summary = 'Termos e Privacidade' */
+  supportController.getLegalText(req, res);
+});
 
 // ==========================================
 // 4. INICIALIZAÇÃO DO SERVIDOR

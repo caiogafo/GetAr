@@ -102,26 +102,7 @@ export const getAllTechnicians = async (req: Request, res: Response) => {
   }
 };
 
-// Detalhes do Técnico
-export const getTechnicianDetails = async (req: Request, res: Response) => {
-  const { id } = req.params;
-  try {
-    const tech = await prisma.technician.findUnique({
-      where: { id },
-      include: {
-        services: {
-          include: { client: true }, // Traz o nome do usuário/cliente para a tabela
-          orderBy: { createdAt: 'desc' }
-        }
-      }
-    });
-
-    if (!tech) return res.status(404).json({ error: "Técnico não encontrado" });
-    res.json(tech);
-  } catch (error) {
-    res.status(500).json({ error: "Erro ao buscar detalhes do técnico" });
-  }
-};
+// Detalhes do Técnico - removida duplicação, a implementação correta está logo abaixo
 
 export const getFinanceTable = async (req: Request, res: Response) => {
   try {
@@ -156,4 +137,88 @@ export const refundTransaction = async (req: Request, res: Response) => {
     data: { status: "Estornado", collectedAmount: 0 }
   });
   res.json(updated);
+};
+
+// --- GESTÃO DE CLIENTES ---
+// PATCH /admin/clients/:id
+export const updateClient = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const data = req.body;
+  try {
+    const user = await prisma.user.update({ where: { id }, data });
+    return res.json(user);
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao atualizar cliente." });
+  }
+};
+
+// DELETE /admin/clients/:id
+export const deleteClient = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  try {
+    await prisma.user.delete({ where: { id } });
+    return res.json({ message: "Cliente removido." });
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao remover cliente." });
+  }
+};
+
+// --- GESTÃO DE TÉCNICOS ---
+// GET /admin/technicians/:id
+export const getTechnicianDetails = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  try {
+    const tech = await prisma.user.findUnique({
+        where: { id },
+        include: { servicesAsTech: true } // Inclui histórico de serviços feitos
+    });
+    return res.json(tech);
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao buscar técnico." });
+  }
+};
+
+// PATCH /admin/technicians/:id
+export const updateTechnician = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const data = req.body;
+  try {
+    const tech = await prisma.user.update({ where: { id }, data });
+    return res.json(tech);
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao atualizar técnico." });
+  }
+};
+
+// DELETE /admin/technicians/:id
+export const deleteTechnician = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  try {
+    await prisma.user.delete({ where: { id } });
+    return res.json({ message: "Técnico removido." });
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao remover técnico." });
+  }
+};
+
+// --- GESTÃO DE FAQ ---
+export const updateFAQ = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { question, answer } = req.body;
+  try {
+    const faq = await prisma.fAQ.update({ where: { id }, data: { question, answer } });
+    return res.json(faq);
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao atualizar FAQ." });
+  }
+};
+
+export const deleteFAQ = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  try {
+    await prisma.fAQ.delete({ where: { id } });
+    return res.json({ message: "FAQ removida." });
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao remover FAQ." });
+  }
 };

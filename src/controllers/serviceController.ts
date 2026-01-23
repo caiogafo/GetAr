@@ -284,3 +284,36 @@ export const cancelService = async (req: Request, res: Response) => {
     return res.status(500).json({ error: "Erro ao cancelar serviço." });
   }
 };
+
+// GET /mobile/services (Meus Serviços - Histórico)
+export const getUserServices = async (req: Request, res: Response) => {
+  const { userId } = req.query; // ?userId=123
+  try {
+    const services = await prisma.serviceRequest.findMany({
+      where: { clientId: String(userId) },
+      include: { technician: { select: { name: true, photo: true } } },
+      orderBy: { createdAt: 'desc' }
+    });
+    return res.json(services);
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao buscar serviços." });
+  }
+};
+
+// GET /mobile/services/:id (Detalhes)
+export const getServiceDetails = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  try {
+    const service = await prisma.serviceRequest.findUnique({
+      where: { id },
+      include: { 
+        technician: true, 
+        photos: true,
+        offers: true 
+      }
+    });
+    return res.json(service);
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao buscar detalhes do serviço." });
+  }
+};

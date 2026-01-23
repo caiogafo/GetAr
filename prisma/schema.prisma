@@ -47,7 +47,7 @@ model User {
   pmocOffers        PmocOffer[]    @relation("TechPmocOffers")
   subscription     UserSubscription?
   addresses    Address[]
-
+  deviceToken   String?
 }
 
 // ==========================================
