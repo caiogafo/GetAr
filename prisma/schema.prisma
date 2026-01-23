@@ -42,11 +42,12 @@ model User {
   techOffers        ServiceOffer[] @relation("TechOffers")
   pmocRequests      PmocRequest[]
   
-  // CORREÇÃO: Adicionado o relacionamento inverso para Cartões e Carteira
   cards             Card[]
   wallet            Wallet?
-
   pmocOffers        PmocOffer[]    @relation("TechPmocOffers")
+  subscription     UserSubscription?
+  addresses    Address[]
+
 }
 
 // ==========================================
@@ -280,6 +281,8 @@ model Settings {
   cep            String?
   cidade         String?
   estado         String?
+  termsOfUse     String?  @default("Texto dos Termos de Uso...")
+  privacyPolicy  String?  @default("Texto da Política de Privacidade...")
 }
 
 // ==========================================
@@ -349,4 +352,72 @@ model PmocOffer {
   pmocRequest   PmocRequest @relation(fields: [pmocRequestId], references: [id])
   
   createdAt     DateTime    @default(now())
+}
+
+// ==========================================
+// ASSINATURAS DO APP (PREMIUM / CLUBE)
+// ==========================================
+
+model Plan {
+  id          String   @id @default(uuid())
+  name        String   // "Plano Básico", "Plano Business"
+  price       Float    // 29.90
+  features    String   // Lista de benefícios separada por vírgula ou JSON
+  role        String   // "CLIENTE" ou "TECNICO" (para filtrar quem vê o que)
+  active      Boolean  @default(true)
+  
+  subscriptions UserSubscription[]
+}
+
+model UserSubscription {
+  id          String   @id @default(uuid())
+  status      String   @default("Ativo") // Ativo, Cancelado, Inadimplente
+  startDate   DateTime @default(now())
+  endDate     DateTime? // Se for cancelado ou tiver validade
+  
+  userId      String   @unique // Um usuário só tem uma assinatura ativa por vez
+  user        User     @relation(fields: [userId], references: [id])
+  
+  planId      String
+  plan        Plan     @relation(fields: [planId], references: [id])
+
+  history     SubscriptionHistory[]
+}
+
+model SubscriptionHistory {
+  id               String   @id @default(uuid())
+  amount           Float
+  paymentDate      DateTime @default(now())
+  status           String   @default("Pago") // Pago, Falha
+  
+  subscriptionId   String
+  subscription     UserSubscription @relation(fields: [subscriptionId], references: [id])
+}
+
+// formulário de "Contato"
+model SupportTicket {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  message   String
+  status    String   @default("Aberto") // Aberto, Em Andamento, Resolvido
+  createdAt DateTime @default(now())
+}
+
+model Address {
+  id           String   @id @default(uuid())
+  title        String   // "Casa", "Trabalho" (Campo "Dê um nome ao endereço" da tela 11.3)
+  cep          String
+  street       String   // Endereço
+  number       String
+  complement   String?
+  neighborhood String
+  city         String
+  state        String
+  isDefault    Boolean  @default(false) // Checkbox "Definir como principal"
+  
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  
+  createdAt    DateTime @default(now())
 }

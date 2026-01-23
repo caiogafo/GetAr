@@ -5,22 +5,29 @@ import swaggerJsDoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import path from 'path';
 
-// 1. Importações dos Controllers (Certifique-se que os nomes das funções batem nos arquivos)
+// Controllers
 import * as adminController from './controllers/adminController';
 import * as authController from './controllers/authController';
-import { upload } from './config/multer'; 
 import * as techController from './controllers/techController';
 import * as pmocController from './controllers/pmocController';
 import * as serviceController from './controllers/serviceController';
 import * as paymentController from './controllers/paymentController';
 import * as cashController from './controllers/cashController';
+import * as subController from './controllers/subscriptionController';
+import * as supportController from './controllers/supportController';
+import * as addressController from './controllers/addressController';
+
+// Configs
+import { upload } from './config/multer'; 
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// 2. Middlewares Base
+// ==========================================
+// 1. MIDDLEWARES BASE
+// ==========================================
 app.use(cors()); 
 app.use(express.json()); 
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
@@ -431,59 +438,75 @@ const swaggerDocs = swaggerJsDoc(swaggerOptions);
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocs));
 
 // ==========================================
-// 4. DEFINIÇÃO DAS ROTAS (Aqui é onde o erro de função acontece)
+// 3. DEFINIÇÃO DAS ROTAS
 // ==========================================
 
-// Saúde do Sistema
+// --- SAÚDE DO SISTEMA ---
 app.get('/health', (req, res) => {
   res.json({ status: "OK", message: "Get Air API Online" });
 });
 
-// Admin / Gerencial
+// --- ADMIN / GERENCIAL (WEB) ---
 app.get('/admin/dashboard', adminController.getDashboardData);
 app.get('/admin/clients', adminController.getClientsWithSearch);
 app.get('/admin/clients/:id', adminController.getClientDetails);
 app.get('/admin/technicians', adminController.getAllTechnicians);
-app.get('/admin/faq', adminController.getFAQ);
-app.post('/admin/faq', adminController.createFAQ);
+app.get('/admin/faq', adminController.getFAQ);      // Listar FAQ no Painel
+app.post('/admin/faq', adminController.createFAQ);  // Criar FAQ no Painel
 app.patch('/admin/finance/refund/:id', adminController.refundTransaction);
 
-// Mobile - Auth e Perfil
+// --- MOBILE: AUTENTICAÇÃO & PERFIL ---
 app.post('/mobile/register', upload.single('photo'), authController.registerUser);
 app.post('/mobile/login', authController.login);
 app.post('/mobile/verify-token', authController.verifyToken);
 app.patch('/mobile/update-password', authController.updatePassword);
 app.get('/mobile/profile/:id', authController.getUserProfile);
+app.get('/mobile/address/:userId', addressController.getUserAddresses);
+app.post('/mobile/address', addressController.addAddress);
+app.delete('/mobile/address/:id', addressController.deleteAddress);
+app.patch('/mobile/address/set-default', addressController.setAsDefault);
+app.patch('/mobile/update-password', authController.updatePassword);
+app.get('/mobile/profile/:id', authController.getUserProfile);
+app.patch('/mobile/profile/:id', upload.single('photo'), authController.updateUserProfile);
 
-// Mobile - Serviços e Fluxo de Atendimento
+// --- MOBILE: SERVIÇOS & EXECUÇÃO ---
 app.get('/mobile/techs/nearby', techController.getNearbyTechs);
 app.post('/mobile/services/request', upload.array('photos', 10), serviceController.createServiceRequest);
 app.get('/mobile/services/:serviceId/offers', serviceController.getServiceOffers);
 app.patch('/mobile/services/accept/:offerId', serviceController.acceptOffer);
+app.patch('/mobile/services/cancel/:id', serviceController.cancelService); // Cancelar Serviço
+app.patch('/mobile/services/arrive/:id', serviceController.confirmArrival); // Confirmar Chegada
+app.patch('/mobile/services/complete/:id', serviceController.completeService); // Finalizar
+app.post('/mobile/services/rate', serviceController.rateService); // Avaliar
 
-// Execução e Biometria
-app.patch('/mobile/services/arrive/:id', serviceController.confirmArrival);
-app.patch('/mobile/services/complete/:id', serviceController.completeService);
-app.post('/mobile/services/rate', serviceController.rateService);
-
-// Mobile - Financeiro e Cartões
+// --- MOBILE: FINANCEIRO ---
 app.post('/mobile/payments/process', paymentController.processPayment);
 app.post('/mobile/cards', paymentController.saveCard);
 app.get('/mobile/cards/:userId', paymentController.getUserCards);
 app.get('/mobile/cash/statement/:userId', cashController.getWalletStatement);
 
-// Mobile - PMOC
+// --- MOBILE: PMOC (CONTRATOS) ---
 app.post('/mobile/pmoc/step1', pmocController.createPmocInitial);
 app.patch('/mobile/pmoc/step2/:id', upload.array('photos', 10), pmocController.finishPmocRequest);
+app.get('/mobile/pmoc/available', pmocController.getAvailablePmocs); // Mural de Oportunidades
+app.post('/mobile/pmoc/offer', pmocController.makePmocOffer);        // Técnico envia proposta
+app.get('/mobile/pmoc/:id/offers', pmocController.getPmocOffers);    // Cliente vê propostas
+app.patch('/mobile/pmoc/accept/:offerId', pmocController.acceptPmocOffer); // Cliente aceita
+
+// --- MOBILE: ASSINATURAS (PLANOS) ---
+app.get('/mobile/plans', subController.getPlans); // Listar planos (Básico, Business)
+app.post('/mobile/subscribe', subController.subscribeToPlan); // Assinar
+app.get('/mobile/subscription/:userId', subController.getMySubscription); // Ver meu plano/histórico
+
+// --- MOBILE: SUPORTE E AJUDA ---
+app.get('/mobile/faq', supportController.getMobileFAQs); // Listar perguntas
+app.post('/mobile/contact', supportController.createSupportTicket); // Enviar mensagem
+app.get('/mobile/legal', supportController.getLegalText); // Termos e Privacidade
 
 // ==========================================
-// 5. INICIALIZAÇÃO (APENAS UM LISTEN NO FINAL)
+// 4. INICIALIZAÇÃO DO SERVIDOR
 // ==========================================
 app.listen(PORT, () => {
   console.log(`🚀 Servidor Get Air rodando na porta ${PORT}`);
   console.log(`Docs em http://localhost:${PORT}/api-docs`);
 });
-
-app.patch('/mobile/services/cancel/:id', serviceController.cancelService);
-app.get('/mobile/pmoc/available', pmocController.getAvailablePmocs);
-app.post('/mobile/pmoc/offer', pmocController.makePmocOffer);

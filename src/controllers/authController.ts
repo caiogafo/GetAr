@@ -180,3 +180,36 @@ export const getUserProfile = async (req: Request, res: Response) => {
     return res.status(500).json({ error: "Erro ao buscar perfil." });
   }
 };
+
+// Atualiza dados gerais do perfil (Nome, Telefone, Foto) - Tela 11.1
+export const updateUserProfile = async (req: Request, res: Response) => {
+  const { id } = req.params; // ID do usuário que vem na URL
+  const { name, phone, email } = req.body; // Dados do formulário
+  const file = req.file; // Nova foto (se houver)
+
+  try {
+    // Monta o objeto de atualização dinamicamente
+    const dataToUpdate: any = {};
+    if (name) dataToUpdate.name = name;
+    if (phone) dataToUpdate.phone = phone;
+    if (email) dataToUpdate.email = email; // (Opcional: geralmente email é sensível mudar)
+    if (file) dataToUpdate.photo = file.filename; // Atualiza a foto se enviou uma nova
+
+    const updatedUser = await prisma.user.update({
+      where: { id },
+      data: dataToUpdate,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        photo: true,
+        document: true
+      }
+    });
+
+    return res.json({ message: "Perfil atualizado com sucesso!", user: updatedUser });
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao atualizar perfil." });
+  }
+};
