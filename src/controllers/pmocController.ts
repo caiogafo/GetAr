@@ -1,12 +1,15 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 
-// 1. Cria a solicitação inicial (Dados da Empresa) - Step 1
+// 1. Passo 1: Criar solicitação (Dados Básicos)
 export const createPmocInitial = async (req: Request, res: Response) => {
-  const { userId, cnpj, companyName, cep, address, number, complement, neighborhood, city, state } = req.body;
+  const { 
+    userId, cnpj, companyName, cep, address, number, 
+    neighborhood, city, state, contractDuration, maintenanceType 
+  } = req.body;
 
   try {
-    const newPmoc = await prisma.pmocRequest.create({
+    const pmoc = await prisma.pmocRequest.create({
       data: {
         userId,
         cnpj,
@@ -14,197 +17,153 @@ export const createPmocInitial = async (req: Request, res: Response) => {
         cep,
         address,
         number,
-        complement,
         neighborhood,
         city,
         state,
-        contractDuration: "", // Fica vazio até a próxima tela
-        maintenanceType: ""   // Fica vazio até a próxima tela
+        contractDuration,
+        maintenanceType,
+        status: "Rascunho" // Começa como Rascunho até por as fotos
       }
     });
 
-    return res.status(201).json(newPmoc);
+    return res.status(201).json({ message: "Dados iniciais salvos", pmocId: pmoc.id });
   } catch (error) {
-    return res.status(500).json({ error: "Erro ao iniciar solicitação de PMOC." });
+    return res.status(500).json({ error: "Erro ao iniciar PMOC." });
   }
 };
 
-// 2. Finaliza a solicitação (Equipamentos e Fotos) - Step 2
+// 2. Passo 2: Finalizar solicitação (Upload de Fotos e Observações)
 export const finishPmocRequest = async (req: Request, res: Response) => {
-  const { id } = req.params; // ID do PmocRequest criado no Passo 1
-  const { contractDuration, maintenanceType, observations, equipments } = req.body;
-  const files = req.files as Express.Multer.File[];
+  const { id } = req.params;
+  const { observations } = req.body;
+  const files = req.files as Express.Multer.File[]; // Array de fotos
 
   try {
-    // Atualiza os dados técnicos
-    const updatedPmoc = await prisma.pmocRequest.update({
-      where: { id },
-      data: {
-        contractDuration,
-        maintenanceType,
-        observations,
-        status: "Pendente" // Agora fica visível para os técnicos
-      },
-    });
-
-    // Salva os equipamentos
-    const equipmentList = typeof equipments === 'string' ? JSON.parse(equipments) : equipments;
-    
-    if (equipmentList && equipmentList.length > 0) {
-      await prisma.pmocRequestEquipment.createMany({
-        data: equipmentList.map((item: any) => ({
-          type: item.type,
-          quantity: parseInt(item.quantity),
-          pmocRequestId: id
-        }))
-      });
-    }
-
-    // Salva as fotos
+    // AJUSTE S3: Mapeia as fotos corretamente
     if (files && files.length > 0) {
       await prisma.pmocRequestPhoto.createMany({
-        data: files.map(file => ({
-          url: file.filename,
+        data: files.map((file: any) => ({
+          url: file.location || file.filename, // Pega URL da Amazon ou Nome do Arquivo Local
           pmocRequestId: id
         }))
       });
     }
 
-    return res.json({ message: "Solicitação de PMOC finalizada com sucesso!", updatedPmoc });
+    const pmoc = await prisma.pmocRequest.update({
+      where: { id },
+      data: {
+        observations,
+        status: "Pendente" // Agora vai para o Mural de Técnicos
+      },
+      include: { photos: true }
+    });
+
+    return res.json({ message: "Solicitação PMOC enviada!", pmoc });
   } catch (error) {
-    console.error(error);
-    return res.status(500).json({ error: "Erro ao finalizar a solicitação." });
+    return res.status(500).json({ error: "Erro ao finalizar PMOC." });
   }
 };
 
-// 3. Mural: Lista solicitações de PMOC disponíveis para os técnicos verem
+// 3. Mural: Listar PMOCs disponíveis para Técnicos
 export const getAvailablePmocs = async (req: Request, res: Response) => {
   try {
     const pmocs = await prisma.pmocRequest.findMany({
-      where: { 
-        status: "Pendente" // Só mostra o que ainda não foi fechado
-      },
-      include: {
-        equipments: true, // Mostra quais máquinas são
-        photos: true,      // Mostra as fotos para ele avaliar
-        user: {            // Traz bairro/cidade
-            select: {
-                neighborhood: true,
-                city: true,
-                state: true
-            }
-        }
-      },
-      orderBy: {
-        createdAt: 'desc'
-      }
+      where: { status: "Pendente" },
+      include: { photos: true, user: { select: { name: true } } }
     });
-
     return res.json(pmocs);
   } catch (error) {
-    return res.status(500).json({ error: "Erro ao buscar oportunidades de PMOC." });
+    return res.status(500).json({ error: "Erro ao buscar oportunidades." });
   }
 };
 
-// 4. Técnico envia uma proposta de valor (R$) para um contrato
+// 4. Técnico faz uma Proposta
 export const makePmocOffer = async (req: Request, res: Response) => {
-  const { pmocId, technicianId, monthlyValue, comment } = req.body;
+  const { pmocId, technicianId, price, description } = req.body;
 
   try {
-    const pmoc = await prisma.pmocRequest.findUnique({ where: { id: pmocId } });
-    
-    if (!pmoc) {
-      return res.status(404).json({ error: "Pedido de PMOC não encontrado." });
-    }
-
     const offer = await prisma.pmocOffer.create({
       data: {
         pmocRequestId: pmocId,
         technicianId,
-        monthlyValue: parseFloat(monthlyValue),
-        comment,
+        price: parseFloat(price),
+        description,
         status: "Pendente"
       }
     });
-
-    return res.status(201).json({ message: "Proposta enviada com sucesso!", offer });
+    return res.status(201).json({ message: "Proposta enviada!", offer });
   } catch (error) {
-    console.error(error);
-    return res.status(500).json({ error: "Erro ao enviar proposta de PMOC." });
+    return res.status(500).json({ error: "Erro ao enviar proposta." });
   }
 };
 
-// 5. Cliente vê as propostas que recebeu
+// 5. Cliente vê as Propostas recebidas
 export const getPmocOffers = async (req: Request, res: Response) => {
   const { id } = req.params; // ID do PMOC
-
   try {
     const offers = await prisma.pmocOffer.findMany({
-      where: { 
-        pmocRequestId: id 
-      },
-      include: {
-        technician: { // Traz os dados do técnico para mostrar no card
-          select: {
-            id: true,
-            name: true,
-            photo: true,
-            // Se tiver avaliação, poderia trazer aqui também
-          }
-        }
-      },
-      orderBy: {
-        monthlyValue: 'asc' // Mostra do mais barato para o mais caro
-      }
+      where: { pmocRequestId: id },
+      include: { technician: { select: { name: true, photo: true, stars: true } } }
     });
-
     return res.json(offers);
   } catch (error) {
-    return res.status(500).json({ error: "Erro ao buscar ofertas do PMOC." });
+    return res.status(500).json({ error: "Erro ao buscar propostas." });
   }
 };
 
-// 6. Cliente aceita uma proposta (Fecha o contrato e rejeita as outras)
+// 6. Cliente Aceita Proposta
 export const acceptPmocOffer = async (req: Request, res: Response) => {
   const { offerId } = req.params;
 
   try {
-    // 1. Busca a oferta para saber de qual PMOC estamos falando
-    const selectedOffer = await prisma.pmocOffer.findUnique({
-      where: { id: offerId }
+    const selectedOffer = await prisma.pmocOffer.findUnique({ where: { id: offerId } });
+    if (!selectedOffer) return res.status(404).json({ error: "Oferta não encontrada." });
+
+    // Atualiza o PMOC com o técnico vencedor
+    await prisma.pmocRequest.update({
+      where: { id: selectedOffer.pmocRequestId },
+      data: {
+        technicianId: selectedOffer.technicianId,
+        status: "Aguardando Assinatura" // Próximo passo: Assinar contrato
+      }
     });
 
-    if (!selectedOffer) {
-      return res.status(404).json({ error: "Proposta não encontrada." });
-    }
+    // Rejeita as outras
+    await prisma.pmocOffer.updateMany({
+      where: { pmocRequestId: selectedOffer.pmocRequestId, NOT: { id: offerId } },
+      data: { status: "Rejeitado" }
+    });
 
-    const pmocId = selectedOffer.pmocRequestId;
+    await prisma.pmocOffer.update({
+      where: { id: offerId },
+      data: { status: "Aceito" }
+    });
 
-    // 2. Executa a mágica: Transação atômica (tudo ou nada)
-    await prisma.$transaction([
-      // PASSO A: Rejeita TODAS as ofertas deste PMOC primeiro
-      prisma.pmocOffer.updateMany({
-        where: { pmocRequestId: pmocId },
-        data: { status: "Rejeitado" }
-      }),
-
-      // PASSO B: Agora marca SÓ a escolhida como "Aceito" (sobrescrevendo o rejeitado acima)
-      prisma.pmocOffer.update({
-        where: { id: offerId },
-        data: { status: "Aceito" }
-      }),
-
-      // PASSO C: Muda o status do contrato principal para "Ativo"
-      prisma.pmocRequest.update({
-        where: { id: pmocId },
-        data: { status: "Ativo" }
-      })
-    ]);
-
-    return res.json({ message: "Contrato fechado! As outras propostas foram dispensadas automaticamente." });
-
+    return res.json({ message: "Proposta aceita! Aguardando assinatura." });
   } catch (error) {
-    console.error(error);
     return res.status(500).json({ error: "Erro ao aceitar proposta." });
+  }
+};
+
+// 7. Assinatura Digital do Contrato
+export const signPmocContract = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const file = req.file; // Imagem da assinatura
+
+  if (!file) return res.status(400).json({ error: "Nenhuma assinatura enviada." });
+
+  try {
+    const pmoc = await prisma.pmocRequest.update({
+      where: { id },
+      data: {
+        // AJUSTE S3: Salva URL ou Nome
+        clientSignature: (file as any).location || file.filename, 
+        signedAt: new Date(),
+        status: "Ativo" // Contrato valendo!
+      }
+    });
+    return res.json({ message: "Contrato assinado e ativo!", pmoc });
+  } catch (error) {
+    return res.status(500).json({ error: "Erro ao salvar assinatura." });
   }
 };

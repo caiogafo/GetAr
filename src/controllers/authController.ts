@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import bcrypt from 'bcrypt';
 import nodemailer from 'nodemailer';
+import { sign } from 'jsonwebtoken'; // Adicionado para gerar o Token de Login
 
 // 1. Configuração do transportador de e-mail (Gmail)
 const transporter = nodemailer.createTransport({
@@ -10,15 +11,15 @@ const transporter = nodemailer.createTransport({
   port: 465,
   secure: true,
   auth: {
-    user: 'caiogafo@gmail.com', // Certifique-se de que este é o e-mail que você usou para gerar a senha
+    user: 'caiogafo@gmail.com', 
     pass: 'hkzevekwklwgpwex'          
   },
   tls: {
-    rejectUnauthorized: false // Isso ajuda a evitar bloqueios de certificados locais
+    rejectUnauthorized: false 
   }
 });
 
-// --- ROTA DE REGISTRO (Com suporte a Foto) ---
+// --- ROTA DE REGISTRO (Com suporte a Foto Local ou S3) ---
 export const registerUser = async (req: Request, res: Response) => {
   const { 
     role, name, document, email, phone, altPhone, 
@@ -26,8 +27,7 @@ export const registerUser = async (req: Request, res: Response) => {
     addressNickname, password 
   } = req.body;
 
-  // Pega o nome do arquivo da foto se o Multer processou
-  const photoPath = req.file ? req.file.filename : null;
+  const file = req.file; // Pega o arquivo enviado
 
   try {
     // Verifica duplicidade
@@ -43,6 +43,13 @@ export const registerUser = async (req: Request, res: Response) => {
     const hashedPassword = await bcrypt.hash(password, 10);
     const generatedToken = Math.floor(1000 + Math.random() * 9000).toString();
 
+    // LÓGICA DA FOTO:
+    // Se tiver 'location', é S3. Se não, usa 'filename' (Local).
+    let photoPath = null;
+    if (file) {
+      photoPath = (file as any).location || file.filename;
+    }
+
     // Criação no Banco
     const user = await prisma.user.create({
       data: {
@@ -50,7 +57,7 @@ export const registerUser = async (req: Request, res: Response) => {
         cep, address, number, complement, neighborhood, city, state,
         addressNickname,
         password: hashedPassword,
-        photo: photoPath, // Salva o nome do arquivo da foto
+        photo: photoPath, // Salva o caminho correto
         verificationToken: generatedToken,
         isVerified: false
       }
@@ -58,7 +65,7 @@ export const registerUser = async (req: Request, res: Response) => {
 
     // Envio do E-mail Real
     await transporter.sendMail({
-      from: '"Get Air 🚀" <seu-email@gmail.com>',
+      from: '"Get Air 🚀" <caiogafo@gmail.com>',
       to: email,
       subject: "Seu código de verificação Get Air",
       html: `<h3>Olá, ${name}!</h3><p>Seu código de ativação é: <b>${generatedToken}</b></p>`
@@ -75,7 +82,7 @@ export const registerUser = async (req: Request, res: Response) => {
   }
 };
 
-// --- ROTA DE LOGIN ---
+// --- ROTA DE LOGIN (Agora com Token JWT) ---
 export const login = async (req: Request, res: Response) => {
   const { email, password } = req.body;
 
@@ -92,12 +99,22 @@ export const login = async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
     }
 
+    // GERAÇÃO DO TOKEN (Isso faltava no seu código)
+    const token = sign(
+      { id: user.id, role: user.role }, 
+      process.env.JWT_SECRET || 'segredo-padrao-dev', // Use uma chave segura no .env
+      { expiresIn: '30d' }
+    );
+
     return res.json({
       message: 'Login realizado com sucesso!',
+      token, // Manda o token para o app salvar
       user: {
         id: user.id,
         name: user.name,
-        role: user.role, // "CLIENTE" ou "TECNICO"
+        email: user.email,
+        photo: user.photo,
+        role: user.role, 
         isVerified: user.isVerified
       }
     });
@@ -132,7 +149,7 @@ export const verifyToken = async (req: Request, res: Response) => {
 
 // --- ROTA DE ATUALIZAÇÃO DE SENHA FINAL ---
 export const updatePassword = async (req: Request, res: Response) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body; // ATENÇÃO: Se vier do app logado, use userId em vez de email por segurança
 
   try {
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -142,58 +159,63 @@ export const updatePassword = async (req: Request, res: Response) => {
       data: { password: hashedPassword }
     });
 
-    return res.status(200).json({ message: "Senha definida com sucesso! Cadastro finalizado." });
+    return res.status(200).json({ message: "Senha definida com sucesso!" });
   } catch (error) {
-    return res.status(500).json({ error: "Erro ao atualizar senha final." });
+    return res.status(500).json({ error: "Erro ao atualizar senha." });
   }
 };
 
+// --- PERFIL ---
 export const getUserProfile = async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
     const user = await prisma.user.findUnique({
       where: { id },
-      select: {
-        name: true,
-        email: true,
-        photo: true,
-        role: true,
-        phone: true,
-        address: true,
-        // Não selecionamos a 'password' por segurança!
-      }
     });
 
     if (!user) {
       return res.status(404).json({ error: "Usuário não encontrado." });
     }
 
-    // Montamos a URL completa da foto para o app conseguir exibir
-    const profileData = {
-      ...user,
-      photoUrl: user.photo ? `http://localhost:3000/uploads/${user.photo}` : null
-    };
+    // Ajuste da Foto: Se começa com http (S3), usa direto. Se não, coloca localhost (Local).
+    let photoUrl = null;
+    if (user.photo) {
+        if (user.photo.startsWith('http')) {
+            photoUrl = user.photo;
+        } else {
+            photoUrl = `http://localhost:3000/uploads/${user.photo}`;
+        }
+    }
 
-    return res.json(profileData);
+    // Retorna os dados, removendo a senha
+    const { password, verificationToken, ...userData } = user;
+
+    return res.json({
+      ...userData,
+      photoUrl
+    });
   } catch (error) {
     return res.status(500).json({ error: "Erro ao buscar perfil." });
   }
 };
 
-// Atualiza dados gerais do perfil (Nome, Telefone, Foto) - Tela 11.1
+// --- ATUALIZAR PERFIL (Tela 11.1) ---
 export const updateUserProfile = async (req: Request, res: Response) => {
-  const { id } = req.params; // ID do usuário que vem na URL
-  const { name, phone, email } = req.body; // Dados do formulário
-  const file = req.file; // Nova foto (se houver)
+  const { id } = req.params; 
+  const { name, phone, email } = req.body; 
+  const file = req.file; 
 
   try {
-    // Monta o objeto de atualização dinamicamente
     const dataToUpdate: any = {};
     if (name) dataToUpdate.name = name;
     if (phone) dataToUpdate.phone = phone;
-    if (email) dataToUpdate.email = email; // (Opcional: geralmente email é sensível mudar)
-    if (file) dataToUpdate.photo = file.filename; // Atualiza a foto se enviou uma nova
+    if (email) dataToUpdate.email = email;
+    
+    // Lógica da foto (Local ou S3)
+    if (file) {
+        dataToUpdate.photo = (file as any).location || file.filename; 
+    }
 
     const updatedUser = await prisma.user.update({
       where: { id },
@@ -208,8 +230,22 @@ export const updateUserProfile = async (req: Request, res: Response) => {
       }
     });
 
-    return res.json({ message: "Perfil atualizado com sucesso!", user: updatedUser });
+    return res.json({ message: "Perfil atualizado!", user: updatedUser });
   } catch (error) {
     return res.status(500).json({ error: "Erro ao atualizar perfil." });
   }
+};
+
+// --- NOVO: SALVAR TOKEN DE DISPOSITIVO (Para Notificações) ---
+export const updateDeviceToken = async (req: Request, res: Response) => {
+    const { userId, token } = req.body;
+    try {
+      await prisma.user.update({
+        where: { id: userId },
+        data: { deviceToken: token } // Certifique-se que criou esse campo no Prisma
+      });
+      return res.json({ message: "Token de notificação salvo." });
+    } catch (error) {
+      return res.status(500).json({ error: "Erro ao salvar token de dispositivo." });
+    }
 };

@@ -1,73 +1,73 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
+import { MercadoPagoConfig, Preference } from 'mercadopago';
 
-// 1. Processa o pagamento do serviço (Tela 7 Pagamento)
+// Configuração inicial do Mercado Pago
+const client = new MercadoPagoConfig({ accessToken: process.env.MP_ACCESS_TOKEN || '' });
+
+// 1. Processa Pagamento (Gera o Link de Checkout do Mercado Pago)
 export const processPayment = async (req: Request, res: Response) => {
-  const { serviceId, amount, cardToken, installments, cpf } = req.body;
+  const { serviceId, amount, description, email, userId } = req.body; 
 
   try {
-    // Simulação de integração com Gateway (Stripe/Iugu)
-    const payment = await prisma.payment.create({
-      data: {
-        serviceId,
-        amount: parseFloat(amount),
-        installments: parseInt(installments),
-        status: "Pago"
-      }
-    });
-
-    // Atualiza o serviço para o próximo status do fluxo
-    await prisma.service.update({
-      where: { id: serviceId },
-      data: { status: "Aguardando Técnico" } 
-    });
-
-    return res.status(201).json({ message: "Pagamento processado com sucesso!", payment });
-  } catch (error) {
-    return res.status(500).json({ error: "Erro ao processar pagamento." });
-  }
-};
-
-// 2. Salva um novo cartão na carteira do usuário
-export const saveCard = async (req: Request, res: Response) => {
-  const { userId, lastFour, brand, holderName, expiryDate, token } = req.body;
-
-  try {
-    const newCard = await prisma.card.create({
-      data: {
-        userId,
-        lastFour, // Os 4 dígitos que aparecem no dropdown
-        brand,    // Ex: "Visa" ou "Mastercard"
-        holderName,
-        expiryDate,
-        token     // Token seguro para transações futuras
-      }
-    });
-    return res.status(201).json(newCard);
-  } catch (error) {
-    return res.status(500).json({ error: "Erro ao salvar cartão na carteira." });
-  }
-};
-
-// 3. Lista os cartões salvos para o Dropdown (Tela 7 Pagamento)
-export const getUserCards = async (req: Request, res: Response) => {
-  const { userId } = req.params;
-
-  try {
-    const cards = await prisma.card.findMany({
-      where: { userId },
-      select: {
-        id: true,
-        lastFour: true,
-        brand: true,
-        holderName: true
+    // A. Cria a preferência no Mercado Pago
+    const preference = new Preference(client);
+    
+    const result = await preference.create({
+      body: {
+        items: [
+          {
+            id: serviceId,
+            title: description || 'Serviço Get Air',
+            quantity: 1,
+            unit_price: Number(amount),
+          },
+        ],
+        payer: {
+          email: email || 'email@cliente.com', // O MP exige um email válido
+        },
+        back_urls: {
+          success: "https://seusite.com/success", // DeepLink do App (configurar depois)
+          failure: "https://seusite.com/failure",
+          pending: "https://seusite.com/pending",
+        },
+        notification_url: "https://api.getair.com.br/webhooks/payment", // Sua URL de Webhook
       },
-      orderBy: {
-        createdAt: 'desc'
+    });
+
+    // B. Salva a transação no banco com status 'Pendente'
+    const transaction = await prisma.transaction.create({
+      data: {
+        userId: userId, 
+        amount: parseFloat(amount),
+        type: 'credit', 
+        status: 'pending',
+        description: `Pagamento MP: ${result.id}`
       }
     });
-    return res.json(cards);
+
+    // C. Retorna o Link de Pagamento para o App abrir
+    return res.json({ 
+      transactionId: transaction.id,
+      paymentUrl: result.init_point,        // Link oficial (Produção)
+      sandboxUrl: result.sandbox_init_point // Link de testes
+    });
+
   } catch (error) {
-    return res.status(500).json({ error: "Erro ao buscar cartões salvos." });
+    console.error(error);
+    return res.status(500).json({ error: "Erro ao processar pagamento no Mercado Pago." });
   }
+};
+
+// 2. Salvar Cartão
+// OBS: Como estamos usando o Checkout Transparente/Link do MP agora, 
+// não salvamos o cartão direto no banco por enquanto para evitar problemas de segurança (PCI).
+export const saveCard = async (req: Request, res: Response) => {
+    return res.status(501).json({ message: "Funcionalidade gerenciada pelo Mercado Pago." });
+};
+
+// 3. Listar Cartões
+export const getUserCards = async (req: Request, res: Response) => {
+    // Retorna vazio pois o gerenciamento agora é no link do MP
+    return res.json([]);
 };
