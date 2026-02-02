@@ -1,0 +1,161 @@
+import { Injectable, InternalServerErrorException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
+
+@Injectable()
+export class PmocService {
+  constructor(private prisma: PrismaService) {}
+
+  // 1. Passo 1: Criar solicitação (Rascunho)
+  async createInitial(data: any) {
+    try {
+      const pmoc = await this.prisma.pmocRequest.create({
+        data: {
+          userId: data.userId,
+          cnpj: data.cnpj,
+          companyName: data.companyName,
+          cep: data.cep,
+          address: data.address,
+          number: data.number,
+          neighborhood: data.neighborhood,
+          city: data.city,
+          state: data.state,
+          contractDuration: data.contractDuration,
+          maintenanceType: data.maintenanceType,
+          status: 'Rascunho',
+        },
+      });
+      return { message: 'Dados iniciais salvos', pmocId: pmoc.id };
+    } catch (error) {
+      throw new InternalServerErrorException('Erro ao iniciar PMOC.');
+    }
+  }
+
+  // 2. Passo 2: Finalizar (Uploads)
+  async finishRequest(id: string, observations: string, files: Array<Express.Multer.File>) {
+    try {
+      // Salva as fotos, se houver
+      if (files && files.length > 0) {
+        await this.prisma.pmocRequestPhoto.createMany({
+          data: files.map((file: any) => ({
+            url: file.location || file.filename,
+            pmocRequestId: id,
+          })),
+        });
+      }
+
+      const pmoc = await this.prisma.pmocRequest.update({
+        where: { id },
+        data: {
+          observations,
+          status: 'Pendente', // Vai para o mural
+        },
+        include: { photos: true },
+      });
+
+      return { message: 'Solicitação PMOC enviada!', pmoc };
+    } catch (error) {
+      throw new InternalServerErrorException('Erro ao finalizar PMOC.');
+    }
+  }
+
+  // 3. Mural de PMOCs
+  async getAvailable() {
+    try {
+      return await this.prisma.pmocRequest.findMany({
+        where: { status: 'Pendente' },
+        include: {
+          photos: true,
+          user: { select: { name: true } },
+        },
+      });
+    } catch (error) {
+      throw new InternalServerErrorException('Erro ao buscar oportunidades.');
+    }
+  }
+
+  // 4. Técnico envia Proposta
+  async makeOffer(data: any) {
+    try {
+      const offer = await this.prisma.pmocOffer.create({
+        data: {
+          pmocRequestId: data.pmocId,
+          technicianId: data.technicianId,
+          price: parseFloat(data.price),
+          description: data.description,
+          status: 'Pendente',
+        },
+      });
+      return { message: 'Proposta enviada!', offer };
+    } catch (error) {
+      throw new InternalServerErrorException('Erro ao enviar proposta.');
+    }
+  }
+
+  // 5. Ver Propostas (Cliente)
+  async getOffers(pmocId: string) {
+    try {
+      return await this.prisma.pmocOffer.findMany({
+        where: { pmocRequestId: pmocId },
+        include: {
+          technician: { select: { name: true, photo: true, stars: true } },
+        },
+      });
+    } catch (error) {
+      throw new InternalServerErrorException('Erro ao buscar propostas.');
+    }
+  }
+
+  // 6. Aceitar Proposta
+  async acceptOffer(offerId: string) {
+    try {
+      const selectedOffer = await this.prisma.pmocOffer.findUnique({ where: { id: offerId } });
+      if (!selectedOffer) throw new NotFoundException('Oferta não encontrada.');
+
+      // Atualiza o PMOC
+      await this.prisma.pmocRequest.update({
+        where: { id: selectedOffer.pmocRequestId },
+        data: {
+          technicianId: selectedOffer.technicianId,
+          status: 'Aguardando Assinatura',
+        },
+      });
+
+      // Rejeita as outras
+      await this.prisma.pmocOffer.updateMany({
+        where: { pmocRequestId: selectedOffer.pmocRequestId, NOT: { id: offerId } },
+        data: { status: 'Rejeitado' },
+      });
+
+      // Aceita a escolhida
+      await this.prisma.pmocOffer.update({
+        where: { id: offerId },
+        data: { status: 'Aceito' },
+      });
+
+      return { message: 'Proposta aceita! Aguardando assinatura.' };
+    } catch (error) {
+      throw new InternalServerErrorException('Erro ao aceitar proposta.');
+    }
+  }
+
+  // 7. Assinar Contrato
+  async signContract(id: string, file: Express.Multer.File) {
+    if (!file) throw new BadRequestException('Nenhuma assinatura enviada.');
+
+    try {
+      const signatureUrl = (file as any).location || file.filename;
+
+      const pmoc = await this.prisma.pmocRequest.update({
+        where: { id },
+        data: {
+          clientSignature: signatureUrl,
+          signedAt: new Date(),
+          status: 'Ativo',
+        },
+      });
+      return { message: 'Contrato assinado e ativo!', pmoc };
+    } catch (error) {
+      throw new InternalServerErrorException('Erro ao salvar assinatura.');
+    }
+  }
+}
