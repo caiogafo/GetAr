@@ -83,6 +83,55 @@ model User {
   addresses         Address[]
   deviceToken       String?
   notifications     Notification[]
+  profiles          Profile[]
+}
+
+// Perfil de uso no app: mesma pessoa pode ter perfil CLIENTE e outro TECNICO
+model Profile {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role              String   // "CLIENTE" ou "TECNICO"
+  isDefault         Boolean  @default(false) // perfil ativo na sessão
+
+  name              String
+  document          String   // CPF ou CNPJ
+  birthDate         String?
+  photo             String?
+  stars             Float?   @default(5.0)
+  latitude          Float?
+  longitude         Float?
+
+  // Endereço
+  cep               String
+  address           String
+  number            String
+  complement        String?
+  neighborhood      String
+  city              String
+  state             String
+  addressNickname   String?
+
+  // PJ
+  companyName       String?
+  tradingName       String?
+  cnpj              String?
+  companyType       String?
+  legalRepName      String?
+  legalRepCpf       String?
+  logoUrl           String?
+  cnhUrl            String?
+  residenceProofUrl String?
+  criminalRecordUrl String?
+  documentStatus    String   @default("PENDING")
+  rejectionReason   String?
+  isActive          Boolean  @default(true)
+
+  // Técnico
+  category          String?
+  workDescription   String?
+
+  createdAt         DateTime @default(now())
 }
 
 // Portfólio do técnico (até 5 fotos) - tela Bem-vindo
@@ -106,6 +155,15 @@ model Notification {
   readAt     DateTime?
   relatedId  String?   // ID do serviço, orçamento, etc.
   createdAt  DateTime  @default(now())
+}
+
+// Token de recuperação de senha (4 dígitos, expira em 15 min)
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  email     String   @unique // um token por e-mail (upsert por email)
+  token     String   // 4 dígitos
+  expiresAt DateTime
+  createdAt DateTime @default(now())
 }
 
 // ==========================================
@@ -372,6 +430,7 @@ model UserSubscription {
   status    String   @default("Ativo")
   startDate DateTime @default(now())
   endDate   DateTime? 
+  autoRenew Boolean  @default(true)
   userId    String   @unique 
   user      User     @relation(fields: [userId], references: [id])
   planId    String

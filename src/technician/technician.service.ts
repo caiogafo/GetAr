@@ -78,7 +78,12 @@ export class TechnicianService {
       },
     });
     if (!user) throw new Error('Usuário não encontrado.');
-    return user;
+    const baseUrl = process.env.APP_URL || 'http://localhost:3000';
+    const portfolioPhotos = (user.portfolioPhotos || []).map((p: any) => ({
+      ...p,
+      photoUrl: p.url?.startsWith('http') ? p.url : `${baseUrl}/uploads/${p.url}`,
+    }));
+    return { ...user, portfolioPhotos };
   }
 
   /**

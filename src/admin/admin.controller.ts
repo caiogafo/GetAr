@@ -1,6 +1,13 @@
 import { Controller, Get, Post, Patch, Param, Body, Query, NotFoundException } from '@nestjs/common';
 import { AdminService } from './admin.service';
-import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiQuery, ApiBody } from '@nestjs/swagger';
+import {
+  CreateTechnicianDto,
+  UpdateTechnicianDto,
+  RejectTechnicianDto,
+  CreatePmocAppointmentsDto,
+  UpdatePmocAppointmentDto,
+} from '../common/dto/admin.dto';
 
 @ApiTags('👮 PAINEL ADMIN')
 @Controller('admin')
@@ -78,26 +85,8 @@ export class AdminController {
 
   @Post('technicians')
   @ApiOperation({ summary: 'Cadastrar técnico (nome, documento, email, telefone, senha, endereço)' })
-  async createTechnician(
-    @Body()
-    body: {
-      name: string;
-      document: string;
-      email: string;
-      phone: string;
-      password: string;
-      cep: string;
-      address: string;
-      number: string;
-      neighborhood: string;
-      city: string;
-      state: string;
-      complement?: string;
-      companyName?: string;
-      cnpj?: string;
-      birthDate?: string;
-    },
-  ) {
+  @ApiBody({ type: CreateTechnicianDto })
+  async createTechnician(@Body() body: CreateTechnicianDto) {
     return this.adminService.createTechnician(body);
   }
 
@@ -117,31 +106,15 @@ export class AdminController {
 
   @Patch('technicians/reject/:id')
   @ApiOperation({ summary: 'Reprovar documentos (enviar motivo no body)' })
-  async reject(@Param('id') id: string, @Body('reason') reason: string) {
-    return this.adminService.rejectTechnician(id, reason);
+  @ApiBody({ type: RejectTechnicianDto })
+  async reject(@Param('id') id: string, @Body() body: RejectTechnicianDto) {
+    return this.adminService.rejectTechnician(id, body.reason);
   }
 
   @Patch('technicians/:id')
   @ApiOperation({ summary: 'Atualizar técnico (Meus dados, Endereço, toggle Ativo/Desativado, alterar senha)' })
-  async updateTechnician(
-    @Param('id') id: string,
-    @Body()
-    body: {
-      name?: string;
-      document?: string;
-      email?: string;
-      phone?: string;
-      cep?: string;
-      address?: string;
-      number?: string;
-      complement?: string;
-      neighborhood?: string;
-      city?: string;
-      state?: string;
-      isActive?: boolean;
-      password?: string;
-    },
-  ) {
+  @ApiBody({ type: UpdateTechnicianDto })
+  async updateTechnician(@Param('id') id: string, @Body() body: UpdateTechnicianDto) {
     return this.adminService.updateTechnician(id, body);
   }
 
@@ -183,11 +156,8 @@ export class AdminController {
 
   @Post('pmoc/contracts/:id/appointments')
   @ApiOperation({ summary: 'Gerar agenda – criar agendamentos (dias/horários)' })
-  async createPmocAppointments(
-    @Param('id') id: string,
-    @Body()
-    body: { appointments: { technicianId: string; scheduledAt: string; durationMinutes?: number }[] },
-  ) {
+  @ApiBody({ type: CreatePmocAppointmentsDto })
+  async createPmocAppointments(@Param('id') id: string, @Body() body: CreatePmocAppointmentsDto) {
     return this.adminService.createPmocAppointments(id, body.appointments ?? []);
   }
 
@@ -261,17 +231,8 @@ export class AdminController {
 
   @Patch('pmoc/appointments/:id')
   @ApiOperation({ summary: 'Reagendamento ou atualizar status/observação/avaliação' })
-  async updatePmocAppointment(
-    @Param('id') id: string,
-    @Body()
-    body: {
-      scheduledAt?: string;
-      durationMinutes?: number;
-      status?: string;
-      observation?: string;
-      rating?: number;
-    },
-  ) {
+  @ApiBody({ type: UpdatePmocAppointmentDto })
+  async updatePmocAppointment(@Param('id') id: string, @Body() body: UpdatePmocAppointmentDto) {
     if (body.scheduledAt != null) {
       return this.adminService.updatePmocAppointment(id, {
         scheduledAt: body.scheduledAt,

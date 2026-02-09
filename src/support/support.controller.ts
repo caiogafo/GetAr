@@ -13,8 +13,14 @@ export class SupportController {
     return this.supportService.getMobileFAQs();
   }
 
+  @Get('contact-info')
+  @ApiOperation({ summary: 'E-mail, telefone e link WhatsApp para a tela Fale Conosco' })
+  async getContactInfo() {
+    return this.supportService.getContactInfo();
+  }
+
   @Post('contact')
-  @ApiOperation({ summary: 'Enviar ticket de suporte' })
+  @ApiOperation({ summary: 'Enviar mensagem de contato (Fale Conosco) – não exige autenticação' })
   async createTicket(@Body() body: any) {
     return this.supportService.createSupportTicket(body);
   }

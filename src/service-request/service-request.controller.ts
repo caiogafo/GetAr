@@ -107,24 +107,67 @@ export class ServiceRequestController {
   }
 
   @Patch('arrive/:id')
-  @ApiOperation({ summary: 'Confirmar chegada do técnico' })
-  async confirmArrival(@Param('id') id: string, @Body() body: { biometricValidated: boolean }) {
-    return this.serviceRequestService.confirmArrival(id, body.biometricValidated);
+  @ApiOperation({
+    summary: 'Confirmar chegada do técnico',
+    description:
+      'Técnico confirma chegada no local do serviço. Requer biometria validada e opcionalmente valida localização (deve estar dentro de 100m do endereço do cliente).',
+  })
+  async confirmArrival(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      biometricValidated: boolean;
+      latitude?: number;
+      longitude?: number;
+      technicianId: string;
+    },
+  ) {
+    return this.serviceRequestService.confirmArrival(id, body);
+  }
+
+  @Patch(':id/confirm-arrival')
+  @ApiOperation({
+    summary: 'Cliente confirma chegada do técnico',
+    description:
+      'Cliente confirma que o técnico chegou no local. Requer biometria validada e opcionalmente valida localização (deve estar dentro de 100m do endereço cadastrado).',
+  })
+  async confirmArrivalClient(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      biometricValidated: boolean;
+      latitude?: number;
+      longitude?: number;
+      clientId: string;
+    },
+  ) {
+    return this.serviceRequestService.confirmArrivalClient(id, body);
   }
 
   @Patch('complete/:id')
   @ApiOperation({
-    summary: 'Finalizar serviço. Body opcional: finalAmount, additionalServiceDescription',
+    summary: 'Finalizar serviço. Body opcional: finalAmount, additionalServiceDescription, technicianId',
+    description:
+      'Finaliza um serviço em andamento. Se finalAmount não for fornecido, usa o valor do orçamento aceito. Valida que o serviço está "Em Andamento" e que o técnico é o responsável (se technicianId fornecido).',
   })
   async complete(
     @Param('id') id: string,
-    @Body() body?: { finalAmount?: number; additionalServiceDescription?: string },
+    @Body()
+    body?: {
+      finalAmount?: number;
+      additionalServiceDescription?: string;
+      technicianId?: string;
+    },
   ) {
     return this.serviceRequestService.complete(id, body);
   }
 
   @Post('rate')
-  @ApiOperation({ summary: 'Avaliar um serviço realizado' })
+  @ApiOperation({
+    summary: 'Avaliar um serviço realizado',
+    description:
+      'Avalia um serviço concluído. Aceita tags como array de strings ou string separada por vírgula. Atualiza automaticamente a média de estrelas do técnico.',
+  })
   async rate(@Body() body: any) {
     return this.serviceRequestService.rate(body);
   }

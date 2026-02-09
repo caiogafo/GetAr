@@ -1,7 +1,8 @@
-import { Controller, Get, Patch, Param, Body, Query, HttpException, HttpStatus } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Controller, Get, Patch, Param, Body, Query, HttpException, HttpStatus, UseInterceptors, UploadedFiles } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { TechnicianService } from './technician.service';
-import { PrismaService } from '../prisma.service'; // Importando direto pra agilizar
+import { PrismaService } from '../prisma.service';
 
 @ApiTags('👷 MOBILE - TÉCNICOS')
 @Controller('mobile/technicians')
@@ -24,18 +25,31 @@ export class TechnicianController {
   }
 
   @Patch('first-access/:userId')
-  @ApiOperation({ summary: 'Salvar primeiro acesso do técnico (tela Bem-vindo) - categoria, descrição, até 5 fotos' })
+  @ApiOperation({ summary: 'Salvar primeiro acesso (Bem-vindo) - categoria, descrição, até 5 fotos. Aceita JSON ou multipart (campo portfolio = mesmo upload da foto de perfil).' })
+  @ApiConsumes('application/json', 'multipart/form-data')
+  @UseInterceptors(FilesInterceptor('portfolio', 5))
   async saveFirstAccess(
     @Param('userId') userId: string,
     @Body()
     body: {
-      category: string;
+      category?: string;
       workDescription?: string;
       portfolioUrls?: string[];
     },
+    @UploadedFiles() portfolioFiles?: Express.Multer.File[],
   ) {
     try {
-      return await this.technicianService.saveFirstAccess(userId, body);
+      const category = body.category;
+      const workDescription = body.workDescription;
+      const portfolioUrls =
+        portfolioFiles && portfolioFiles.length > 0
+          ? portfolioFiles.map((f: any) => f.location || f.filename)
+          : (body.portfolioUrls ?? []);
+      return await this.technicianService.saveFirstAccess(userId, {
+        category: category ?? '',
+        workDescription,
+        portfolioUrls,
+      });
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Erro ao salvar primeiro acesso.';
       throw new HttpException(message, HttpStatus.BAD_REQUEST);

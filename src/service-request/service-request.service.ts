@@ -67,6 +67,18 @@ export class ServiceRequestService {
     }
   }
 
+  // Função auxiliar para calcular distância (Haversine)
+  private haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+    const R = 6371; // Raio da Terra em km
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  }
+
   // 3. Detalhes do Serviço (technicianId opcional: se passado e técnico não for o escolhido, endereço vem mascarado)
   async findOne(id: string, technicianId?: string) {
     try {
@@ -92,12 +104,52 @@ export class ServiceRequestService {
           technician: true,
           photos: true,
           payment: true,
+          rating: true,
           offers: {
             include: { technician: true },
           },
         },
       });
       if (!service) throw new NotFoundException('Serviço não encontrado');
+
+      // Buscar oferta aceita para pegar o comentário
+      const acceptedOffer = service.offers.find((offer) => offer.status === 'Aceito');
+
+      // Se houver técnico, calcular contagem de serviços concluídos e distância
+      let technicianData = null;
+      if (service.technician) {
+        // Contar serviços concluídos do técnico
+        const totalServices = await this.prisma.serviceRequest.count({
+          where: {
+            technicianId: service.technician.id,
+            status: 'Concluído',
+          },
+        });
+
+        // Calcular distância entre técnico e cliente (se ambos têm coordenadas)
+        let distanceKm: number | null = null;
+        if (
+          service.technician.latitude != null &&
+          service.technician.longitude != null &&
+          service.client?.latitude != null &&
+          service.client?.longitude != null
+        ) {
+          distanceKm = this.haversineKm(
+            service.technician.latitude,
+            service.technician.longitude,
+            service.client.latitude,
+            service.client.longitude,
+          );
+          // Arredondar para 1 casa decimal
+          distanceKm = Math.round(distanceKm * 10) / 10;
+        }
+
+        technicianData = {
+          ...service.technician,
+          totalServices,
+          distanceKm,
+        };
+      }
 
       const isAssignedTechnician = technicianId && service.technicianId === technicianId;
       const shouldMaskAddress = technicianId != null && !isAssignedTechnician;
@@ -116,9 +168,26 @@ export class ServiceRequestService {
             addressMasked: true,
             addressSummary: addressSummary.trim() || `${c.neighborhood || ''}, ${c.city || ''}, ${c.state || ''}`.trim(),
           },
+          technician: technicianData,
+          acceptedOffer: acceptedOffer
+            ? {
+                comment: acceptedOffer.comment,
+                value: acceptedOffer.value,
+              }
+            : null,
         };
       }
-      return service;
+
+      return {
+        ...service,
+        technician: technicianData,
+        acceptedOffer: acceptedOffer
+          ? {
+              comment: acceptedOffer.comment,
+              value: acceptedOffer.value,
+            }
+          : null,
+      };
     } catch (error) {
       throw new InternalServerErrorException('Erro ao buscar detalhes.');
     }
@@ -306,6 +375,18 @@ export class ServiceRequestService {
     data?: { cancellationReason?: string; cancelledBy?: 'TECNICO' | 'CLIENTE' },
   ) {
     try {
+      const service = await this.prisma.serviceRequest.findUnique({
+        where: { id },
+      });
+      if (!service) throw new NotFoundException('Serviço não encontrado.');
+
+      // Validar que o serviço pode ser cancelado (apenas em Aceito ou Em Andamento)
+      if (service.status !== 'Aceito' && service.status !== 'Em Andamento') {
+        throw new BadRequestException(
+          'Apenas serviços com status "Aceito" ou "Em Andamento" podem ser cancelados.',
+        );
+      }
+
       await this.prisma.serviceRequest.update({
         where: { id },
         data: {
@@ -317,21 +398,254 @@ export class ServiceRequestService {
       });
       return { message: 'Serviço cancelado.' };
     } catch (error) {
+      if (error instanceof NotFoundException || error instanceof BadRequestException) {
+        throw error;
+      }
       throw new InternalServerErrorException('Erro ao cancelar.');
     }
   }
 
-  // 7. Técnico Chegou
-  async confirmArrival(id: string, biometricValidated: boolean) {
+  // 7. Técnico Chegou (com validação de localização e biometria)
+  async confirmArrival(
+    id: string,
+    data: {
+      biometricValidated: boolean;
+      latitude?: number;
+      longitude?: number;
+      technicianId: string;
+    },
+  ) {
     try {
-      if (!biometricValidated) throw new BadRequestException('Biometria falhou.');
+      // Validar biometria
+      if (!data.biometricValidated) {
+        throw new BadRequestException('Biometria falhou.');
+      }
 
+      // Buscar serviço com dados do cliente
+      const service = await this.prisma.serviceRequest.findUnique({
+        where: { id },
+        include: {
+          client: {
+            select: {
+              latitude: true,
+              longitude: true,
+              address: true,
+              number: true,
+              neighborhood: true,
+              city: true,
+              deviceToken: true,
+            },
+          },
+          technician: {
+            select: {
+              id: true,
+            },
+          },
+        },
+      });
+
+      if (!service) throw new NotFoundException('Serviço não encontrado.');
+
+      // Validar que o técnico é o responsável pelo serviço
+      if (service.technicianId !== data.technicianId) {
+        throw new BadRequestException('Você não é o técnico responsável por este serviço.');
+      }
+
+      // Validar status
+      if (service.status !== 'Aceito') {
+        throw new BadRequestException('Apenas serviços com status "Aceito" podem ter chegada confirmada.');
+      }
+
+      // Validar localização se fornecida
+      if (data.latitude != null && data.longitude != null) {
+        if (service.client.latitude == null || service.client.longitude == null) {
+          throw new BadRequestException(
+            'Endereço do cliente não possui coordenadas. Não é possível validar localização.',
+          );
+        }
+
+        const distanceKm = this.haversineKm(
+          data.latitude,
+          data.longitude,
+          service.client.latitude,
+          service.client.longitude,
+        );
+
+        // Raio máximo permitido: 100 metros (0.1 km)
+        const MAX_DISTANCE_KM = 0.1;
+
+        if (distanceKm > MAX_DISTANCE_KM) {
+          throw new BadRequestException(
+            `Você está muito longe do local do serviço. Distância: ${distanceKm.toFixed(2)}km. Máximo permitido: ${MAX_DISTANCE_KM * 1000}m.`,
+          );
+        }
+      }
+
+      // Atualizar serviço
       await this.prisma.serviceRequest.update({
         where: { id },
-        data: { status: 'Em Andamento' },
+        data: {
+          status: 'Em Andamento',
+          biometricCheckIn: true,
+          checkInAt: new Date(),
+        },
       });
-      return { message: 'Chegada confirmada. Serviço iniciado.' };
+
+      // Enviar notificação para o cliente
+      if (service.client.deviceToken) {
+        await this.notificationService.sendPush(
+          service.client.deviceToken,
+          'Técnico chegou! 🚗',
+          'O técnico confirmou a chegada no local do serviço.',
+        );
+      }
+
+      return {
+        message: 'Chegada confirmada. Serviço iniciado.',
+        distanceKm: data.latitude != null && data.longitude != null
+          ? this.haversineKm(
+              data.latitude,
+              data.longitude,
+              service.client.latitude!,
+              service.client.longitude!,
+            )
+          : null,
+      };
     } catch (error) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof BadRequestException
+      ) {
+        throw error;
+      }
+      throw new InternalServerErrorException('Erro ao confirmar chegada.');
+    }
+  }
+
+  // 7b. Cliente Confirma Chegada do Técnico (com validação de localização e biometria)
+  async confirmArrivalClient(
+    id: string,
+    data: {
+      biometricValidated: boolean;
+      latitude?: number;
+      longitude?: number;
+      clientId: string;
+    },
+  ) {
+    try {
+      // Validar biometria
+      if (!data.biometricValidated) {
+        throw new BadRequestException('Biometria falhou.');
+      }
+
+      // Buscar serviço com dados do cliente e técnico
+      const service = await this.prisma.serviceRequest.findUnique({
+        where: { id },
+        include: {
+          client: {
+            select: {
+              id: true,
+              name: true,
+              latitude: true,
+              longitude: true,
+              address: true,
+              number: true,
+              neighborhood: true,
+              city: true,
+              deviceToken: true,
+            },
+          },
+          technician: {
+            select: {
+              id: true,
+              name: true,
+              latitude: true,
+              longitude: true,
+              deviceToken: true,
+            },
+          },
+        },
+      });
+
+      if (!service) throw new NotFoundException('Serviço não encontrado.');
+
+      // Validar que o cliente é o dono do serviço
+      if (service.clientId !== data.clientId) {
+        throw new BadRequestException('Você não é o cliente responsável por este serviço.');
+      }
+
+      // Validar status
+      if (service.status !== 'Aceito') {
+        throw new BadRequestException('Apenas serviços com status "Aceito" podem ter chegada confirmada.');
+      }
+
+      // Validar que há técnico atribuído
+      if (!service.technicianId) {
+        throw new BadRequestException('Este serviço ainda não possui técnico atribuído.');
+      }
+
+      // Validar localização se fornecida
+      if (data.latitude != null && data.longitude != null) {
+        if (service.client.latitude == null || service.client.longitude == null) {
+          throw new BadRequestException(
+            'Seu endereço não possui coordenadas. Não é possível validar localização.',
+          );
+        }
+
+        const distanceKm = this.haversineKm(
+          data.latitude,
+          data.longitude,
+          service.client.latitude,
+          service.client.longitude,
+        );
+
+        // Raio máximo permitido: 100 metros (0.1 km)
+        const MAX_DISTANCE_KM = 0.1;
+
+        if (distanceKm > MAX_DISTANCE_KM) {
+          throw new BadRequestException(
+            `Você está muito longe do local do serviço. Distância: ${distanceKm.toFixed(2)}km. Máximo permitido: ${MAX_DISTANCE_KM * 1000}m.`,
+          );
+        }
+      }
+
+      // Atualizar serviço
+      await this.prisma.serviceRequest.update({
+        where: { id },
+        data: {
+          status: 'Em Andamento',
+          biometricCheckIn: true,
+          checkInAt: new Date(),
+        },
+      });
+
+      // Enviar notificação para o técnico
+      if (service.technician?.deviceToken) {
+        await this.notificationService.sendPush(
+          service.technician.deviceToken,
+          'Cliente confirmou sua chegada! ✅',
+          `O cliente ${service.client.name || 'Cliente'} confirmou que você chegou no local.`,
+        );
+      }
+
+      return {
+        message: 'Chegada do técnico confirmada. Serviço iniciado.',
+        distanceKm: data.latitude != null && data.longitude != null
+          ? this.haversineKm(
+              data.latitude,
+              data.longitude,
+              service.client.latitude!,
+              service.client.longitude!,
+            )
+          : null,
+      };
+    } catch (error) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof BadRequestException
+      ) {
+        throw error;
+      }
       throw new InternalServerErrorException('Erro ao confirmar chegada.');
     }
   }
@@ -419,20 +733,129 @@ export class ServiceRequestService {
   // 8. Finalizar Serviço (com valor final e serviço adicional – "Confirmar valor do serviço")
   async complete(
     id: string,
-    data?: { finalAmount?: number; additionalServiceDescription?: string },
+    data?: { finalAmount?: number; additionalServiceDescription?: string; technicianId?: string },
   ) {
     try {
-      const updateData: any = { status: 'Concluído', finishedAt: new Date() };
-      if (data?.finalAmount != null) updateData.price = data.finalAmount;
-      if (data?.additionalServiceDescription != null)
-        updateData.additionalServiceDescription = data.additionalServiceDescription;
+      // Buscar serviço para validações
+      const service = await this.prisma.serviceRequest.findUnique({
+        where: { id },
+        include: {
+          client: {
+            select: {
+              id: true,
+              name: true,
+              deviceToken: true,
+            },
+          },
+          technician: {
+            select: {
+              id: true,
+            },
+          },
+          offers: {
+            where: { status: 'Aceito' },
+            take: 1,
+          },
+        },
+      });
 
-      await this.prisma.serviceRequest.update({
+      if (!service) throw new NotFoundException('Serviço não encontrado.');
+
+      // Validar status
+      if (service.status !== 'Em Andamento') {
+        throw new BadRequestException('Apenas serviços com status "Em Andamento" podem ser finalizados.');
+      }
+
+      // Validar técnico se technicianId for fornecido
+      if (data?.technicianId) {
+        if (service.technicianId !== data.technicianId) {
+          throw new BadRequestException('Você não é o técnico responsável por este serviço.');
+        }
+      }
+
+      // Validar que há técnico atribuído
+      if (!service.technicianId) {
+        throw new BadRequestException('Este serviço não possui técnico atribuído.');
+      }
+
+      // Obter valor inicial do orçamento aceito
+      const acceptedOffer = service.offers[0];
+      const initialAmount = acceptedOffer?.value ?? service.price ?? 0;
+
+      // Preparar dados de atualização
+      const updateData: any = {
+        status: 'Concluído',
+        finishedAt: new Date(),
+        biometricCheckOut: true,
+        checkOutAt: new Date(),
+      };
+
+      // Se finalAmount for fornecido, usar ele; senão, manter o valor do orçamento
+      if (data?.finalAmount != null) {
+        updateData.price = data.finalAmount;
+      } else {
+        // Se não fornecido, manter o valor do orçamento aceito
+        updateData.price = initialAmount;
+      }
+
+      // Adicionar descrição de serviço adicional se fornecida
+      if (data?.additionalServiceDescription != null) {
+        updateData.additionalServiceDescription = data.additionalServiceDescription;
+      }
+
+      // Atualizar serviço
+      const updatedService = await this.prisma.serviceRequest.update({
         where: { id },
         data: updateData,
+        include: {
+          client: {
+            select: {
+              id: true,
+              name: true,
+              photo: true,
+            },
+          },
+          technician: {
+            select: {
+              id: true,
+              name: true,
+              photo: true,
+            },
+          },
+          offers: {
+            where: { status: 'Aceito' },
+            take: 1,
+          },
+        },
       });
-      return { message: 'Serviço finalizado com sucesso.' };
+
+      // Enviar notificação para o cliente
+      if (service.client?.deviceToken) {
+        await this.notificationService.sendPush(
+          service.client.deviceToken,
+          'Serviço finalizado! ✅',
+          `O técnico ${updatedService.technician?.name || 'Técnico'} finalizou o atendimento.`,
+        );
+      }
+
+      return {
+        message: 'Serviço finalizado com sucesso.',
+        service: {
+          id: updatedService.id,
+          status: updatedService.status,
+          price: updatedService.price,
+          finalAmount: updatedService.price,
+          initialAmount: initialAmount,
+          additionalServiceDescription: updatedService.additionalServiceDescription,
+          finishedAt: updatedService.finishedAt,
+          checkInAt: updatedService.checkInAt,
+          checkOutAt: updatedService.checkOutAt,
+        },
+      };
     } catch (error) {
+      if (error instanceof NotFoundException || error instanceof BadRequestException) {
+        throw error;
+      }
       throw new InternalServerErrorException('Erro ao finalizar.');
     }
   }
@@ -440,17 +863,62 @@ export class ServiceRequestService {
   // 9. Avaliar
   async rate(data: any) {
     try {
-      await this.prisma.rating.create({
+      // Validar se o serviço existe e está concluído
+      const service = await this.prisma.serviceRequest.findUnique({
+        where: { id: data.serviceId },
+      });
+      if (!service) throw new NotFoundException('Serviço não encontrado.');
+      if (service.status !== 'Concluído') {
+        throw new BadRequestException('Apenas serviços concluídos podem ser avaliados.');
+      }
+
+      // Validar se já existe avaliação
+      const existingRating = await this.prisma.rating.findUnique({
+        where: { serviceId: data.serviceId },
+      });
+      if (existingRating) {
+        throw new BadRequestException('Este serviço já foi avaliado.');
+      }
+
+      // Converter tags de array para string (se for array)
+      let tagsString: string | null = null;
+      if (data.tags) {
+        if (Array.isArray(data.tags)) {
+          tagsString = data.tags.join(',');
+        } else if (typeof data.tags === 'string') {
+          tagsString = data.tags;
+        }
+      }
+
+      const rating = await this.prisma.rating.create({
         data: {
           serviceId: data.serviceId,
           stars: data.stars,
-          comment: data.comment,
+          comment: data.comment || null,
+          tags: tagsString,
           clientId: data.clientId,
           technicianId: data.technicianId,
         },
       });
-      return { message: 'Avaliação enviada!' };
+
+      // Atualizar média de estrelas do técnico
+      const technicianRatings = await this.prisma.rating.findMany({
+        where: { technicianId: data.technicianId },
+      });
+      if (technicianRatings.length > 0) {
+        const averageStars =
+          technicianRatings.reduce((sum, r) => sum + r.stars, 0) / technicianRatings.length;
+        await this.prisma.user.update({
+          where: { id: data.technicianId },
+          data: { stars: Math.round(averageStars * 10) / 10 }, // Arredondar para 1 casa decimal
+        });
+      }
+
+      return { message: 'Avaliação enviada!', rating };
     } catch (error) {
+      if (error instanceof NotFoundException || error instanceof BadRequestException) {
+        throw error;
+      }
       throw new InternalServerErrorException('Erro ao avaliar.');
     }
   }
