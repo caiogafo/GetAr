@@ -4,3 +4,6 @@ uploads/*
 !uploads/.gitkeep
 dist
 swagger.json
+
+# Documentação local (não sobe para o GitHub)
+docs/
