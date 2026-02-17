@@ -1,23 +1,87 @@
-import { Controller, Get, Post, Body, Patch, Param, Query, UseInterceptors, UploadedFiles } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { Controller, Get, Post, Body, Patch, Param, Query } from '@nestjs/common';
 import { ServiceRequestService } from './service-request.service';
-import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBody } from '@nestjs/swagger';
 
 @ApiTags('📱 MOBILE - SERVIÇOS')
 @Controller('mobile/services')
 export class ServiceRequestController {
   constructor(private readonly serviceRequestService: ServiceRequestService) {}
 
+  @Get('service-types')
+  @ApiOperation({
+    summary: 'Listar tipos de serviço padronizados (tabela GetAR)',
+    description: 'Usado no fluxo On Demand para exibir serviços com valor base fixo.',
+  })
+  async getServiceTypes() {
+    return this.serviceRequestService.getServiceTypes();
+  }
+
+  @Get('available')
+  @ApiOperation({
+    summary: 'Pedidos On Demand disponíveis para o técnico',
+    description: 'Lista solicitações com status "Disponível", com valor estimado (base + deslocamento) para o técnico. Opcional: lat, lng, radiusKm.',
+  })
+  async findAvailable(
+    @Query('technicianId') technicianId: string,
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+    @Query('radiusKm') radiusKm?: string,
+  ) {
+    const opts: any = { technicianId };
+    if (lat != null) opts.lat = Number(lat);
+    if (lng != null) opts.lng = Number(lng);
+    if (radiusKm != null) opts.radiusKm = Number(radiusKm);
+    return this.serviceRequestService.findAvailableForTechnician(opts);
+  }
+
   @Post('request')
-  @ApiOperation({ summary: 'Criar novo pedido de serviço' })
-  @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FilesInterceptor('photos', 10)) // Aceita até 10 fotos
-  async create(@Body() body: any, @UploadedFiles() files: Array<Express.Multer.File>) {
-    return this.serviceRequestService.create(body, files);
+  @ApiOperation({
+    summary: 'Criar novo pedido de serviço',
+    description: 'Suporta fluxo On Demand (flow: "on_demand", clientId + serviceTypeId) ou Agendamento (clientId + type, orçamentos).',
+  })
+  @ApiBody({
+    description: 'On Demand: flow, clientId, serviceTypeId. Agendamento: clientId, type. Opcional: photoUrls, description, scheduledDate, period, startTime, biddingEndsAt, radiusKm.',
+    schema: {
+      type: 'object',
+      properties: {
+        flow: { type: 'string', enum: ['on_demand', 'scheduled'] },
+        clientId: { type: 'string' },
+        serviceTypeId: { type: 'string', description: 'Obrigatório se flow=on_demand' },
+        type: { type: 'string', description: 'Obrigatório se flow=scheduled' },
+        description: { type: 'string' },
+        scheduledDate: { type: 'string', format: 'date-time' },
+        period: { type: 'string' },
+        startTime: { type: 'string' },
+        biddingEndsAt: { type: 'string', format: 'date-time' },
+        radiusKm: { type: 'number', description: 'Raio (km) para notificar técnicos no On Demand' },
+        photoUrls: { type: 'array', items: { type: 'string' }, maxItems: 10 },
+      },
+    },
+  })
+  async create(@Body() body: any) {
+    return this.serviceRequestService.create(body);
+  }
+
+  @Patch('request/:id/accept')
+  @ApiOperation({
+    summary: 'Técnico aceita pedido On Demand',
+    description: 'Aceita uma solicitação com status "Disponível". Calcula deslocamento e notifica o cliente.',
+  })
+  async acceptRequest(
+    @Param('id') id: string,
+    @Body() body: { technicianId: string },
+  ) {
+    return this.serviceRequestService.acceptRequest(id, body.technicianId);
+  }
+
+  @Get('technician/:technicianId')
+  @ApiOperation({ summary: 'Listar pedidos aceitos pelo técnico (meus atendimentos)' })
+  async findAllByTechnician(@Param('technicianId') technicianId: string) {
+    return this.serviceRequestService.findAllByTechnician(technicianId);
   }
 
   @Get()
-  @ApiOperation({ summary: 'Listar serviços do usuário' })
+  @ApiOperation({ summary: 'Listar serviços do cliente (meus pedidos)' })
   async findAll(@Query('userId') userId: string) {
     return this.serviceRequestService.findAllByUser(userId);
   }

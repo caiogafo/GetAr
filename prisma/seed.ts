@@ -6,6 +6,19 @@ const prisma = new PrismaClient();
 async function main() {
   const senhaPadrao = await bcrypt.hash('123456', 10);
 
+  // Tabela GetAR - Serviços padronizados (On Demand)
+  const countTypes = await prisma.serviceType.count();
+  if (countTypes === 0) {
+    await prisma.serviceType.createMany({
+      data: [
+        { name: 'Higienização Simples', basePrice: 150, estimatedMinutes: 60 },
+        { name: 'Manutenção Preventiva', basePrice: 200, estimatedMinutes: 90 },
+        { name: 'Recarga de Gás', basePrice: 350, estimatedMinutes: 120 },
+      ],
+    });
+    console.log('Tipos de serviço (GetAR) criados.');
+  }
+
   // Cliente
   const cliente = await prisma.user.upsert({
     where: { email: 'cliente@getair.com' },

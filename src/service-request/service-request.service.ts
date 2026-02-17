@@ -9,20 +9,123 @@ export class ServiceRequestService {
     private notificationService: NotificationService, // Injeção do serviço de notificação
   ) {}
 
-  // 1. Criar Solicitação
-  async create(data: any, files: Array<Express.Multer.File>) {
-    const { clientId, type, description, scheduledDate, period, startTime, biddingEndsAt } = data;
+  /** Multipart às vezes envia campos como array (ex.: clientId = ['uuid']); normaliza para valor único. */
+  private pick(value: any): string | null | undefined {
+    if (value == null) return value;
+    const v = Array.isArray(value) ? value[0] : value;
+    return typeof v === 'string' ? v.trim() : v;
+  }
 
-    try {
-      // Lógica da Foto (S3 ou Local)
-      let photoData = [];
-      if (files && files.length > 0) {
-        photoData = files.map((file: any) => ({
-          url: file.location || file.filename,
-        }));
+  /** Lista tipos de serviço padronizados (tabela GetAR) para fluxo On Demand. */
+  async getServiceTypes() {
+    return this.prisma.serviceType.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  /** Técnicos com GPS dentro do raio (km). Usado para push ao criar pedido On Demand. */
+  private async getTechniciansNearby(clientLat: number, clientLng: number, radiusKm: number) {
+    const technicians = await this.prisma.user.findMany({
+      where: {
+        role: 'TECNICO',
+        isActive: true,
+        documentStatus: 'APPROVED',
+        latitude: { not: null },
+        longitude: { not: null },
+        deviceToken: { not: null },
+      },
+      select: { id: true, latitude: true, longitude: true, deviceToken: true },
+    });
+    const inRadius = technicians.filter((t) => {
+      const dist = this.haversineKm(clientLat, clientLng, t.latitude!, t.longitude!);
+      return dist <= radiusKm;
+    });
+    return inRadius;
+  }
+
+  // 1. Criar Solicitação — suporta fluxo On Demand (tipo Uber) ou Agendamento (orçamentos)
+  async create(data: any) {
+    const clientId = this.pick(data.clientId);
+    const flow = this.pick(data.flow) || 'scheduled';
+    const serviceTypeId = this.pick(data.serviceTypeId);
+    const type = this.pick(data.type);
+    const description = this.pick(data.description);
+    const scheduledDate = this.pick(data.scheduledDate);
+    const period = this.pick(data.period);
+    const startTime = this.pick(data.startTime);
+    const biddingEndsAt = this.pick(data.biddingEndsAt);
+
+    // --- Fluxo On Demand: valor já definido pela tabela GetAR, pedido aparece na hora para técnicos ---
+    if (flow === 'on_demand') {
+      if (!clientId || !serviceTypeId) {
+        throw new BadRequestException('No fluxo On Demand, clientId e serviceTypeId são obrigatórios.');
+      }
+      const serviceType = await this.prisma.serviceType.findFirst({
+        where: { id: serviceTypeId, isActive: true },
+      });
+      if (!serviceType) {
+        throw new BadRequestException('Tipo de serviço não encontrado ou inativo.');
+      }
+      const client = await this.prisma.user.findUnique({
+        where: { id: clientId },
+        select: { latitude: true, longitude: true },
+      });
+      if (!client) throw new BadRequestException('Cliente não encontrado.');
+      if (client.latitude == null || client.longitude == null) {
+        throw new BadRequestException(
+          'Para solicitação On Demand, o endereço do cliente precisa ter geolocalização (latitude/longitude).',
+        );
       }
 
-      // Prazo para orçamentos: se não informado, padrão 24h
+      const rawUrls = data.photoUrls;
+      const photoUrls = Array.isArray(rawUrls)
+        ? rawUrls.slice(0, 10).filter((u: any) => typeof u === 'string' && u.trim())
+        : [];
+      const photoData = photoUrls.map((url: string) => ({ url: url.trim() }));
+
+      const service = await this.prisma.serviceRequest.create({
+        data: {
+          clientId,
+          flow: 'on_demand',
+          serviceTypeId: serviceType.id,
+          type: serviceType.name,
+          description: description || null,
+          baseValue: serviceType.basePrice,
+          status: 'Disponível',
+          biddingEndsAt: null,
+          photos: { create: photoData },
+        },
+        include: { serviceType: true },
+      });
+
+      // Push para técnicos próximos (ex.: raio 30 km)
+      const radiusKm = typeof data.radiusKm === 'number' ? data.radiusKm : 30;
+      const nearby = await this.getTechniciansNearby(client.latitude, client.longitude, radiusKm);
+      for (const tech of nearby) {
+        if (tech.deviceToken) {
+          await this.notificationService.sendPush(
+            tech.deviceToken,
+            'Novo pedido disponível',
+            `${serviceType.name} — R$ ${serviceType.basePrice.toFixed(2)} + deslocamento. Toque para ver.`,
+          );
+        }
+      }
+
+      return { message: 'Pedido On Demand criado. Técnicos próximos foram notificados.', service };
+    }
+
+    // --- Fluxo Agendamento (orçamentos): comportamento anterior ---
+    if (!clientId || !type) {
+      throw new BadRequestException('clientId e type são obrigatórios.');
+    }
+
+    try {
+      const rawUrls = data.photoUrls;
+      const photoUrls = Array.isArray(rawUrls)
+        ? rawUrls.slice(0, 10).filter((u: any) => typeof u === 'string' && u.trim())
+        : [];
+      const photoData = photoUrls.map((url: string) => ({ url: url.trim() }));
       const endsAt = biddingEndsAt
         ? new Date(biddingEndsAt)
         : new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -31,26 +134,174 @@ export class ServiceRequestService {
         data: {
           clientId,
           type,
-          description,
+          description: description || null,
           scheduledDate: scheduledDate ? new Date(scheduledDate) : null,
-          period,
-          startTime,
-          status: 'Pendente',
+          period: period || null,
+          startTime: startTime || null,
+          status: 'Aguardando Orçamentos',
           biddingEndsAt: endsAt,
-          photos: {
-            create: photoData,
-          },
+          photos: { create: photoData },
         },
       });
 
       return { message: 'Serviço solicitado com sucesso!', service };
-    } catch (error) {
-      console.error(error);
+    } catch (error: any) {
+      console.error('[ServiceRequest.create]', error?.message ?? error);
+      if (error instanceof BadRequestException) throw error;
       throw new InternalServerErrorException('Erro ao solicitar serviço.');
     }
   }
 
-  // 2. Histórico: Meus Serviços
+  /** Lista pedidos On Demand disponíveis para o técnico (com valor estimado = base + deslocamento para ele). */
+  async findAvailableForTechnician(options: {
+    technicianId: string;
+    lat?: number;
+    lng?: number;
+    radiusKm?: number;
+  }) {
+    const { technicianId, lat, lng, radiusKm = 50 } = options;
+    const tech = await this.prisma.user.findUnique({
+      where: { id: technicianId },
+      select: {
+        latitude: true,
+        longitude: true,
+        displacementPricePerKm: true,
+        minDisplacementFee: true,
+      },
+    });
+    if (!tech) throw new NotFoundException('Técnico não encontrado.');
+
+    const useTechCoords = lat != null && lng != null ? { lat, lng } : 
+      (tech.latitude != null && tech.longitude != null ? { lat: tech.latitude, lng: tech.longitude } : null);
+
+    const list = await this.prisma.serviceRequest.findMany({
+      where: {
+        flow: 'on_demand',
+        status: 'Disponível',
+        technicianId: null,
+        client: useTechCoords
+          ? { latitude: { not: null }, longitude: { not: null } }
+          : undefined,
+      },
+      include: {
+        client: {
+          select: {
+            id: true,
+            latitude: true,
+            longitude: true,
+            address: true,
+            number: true,
+            neighborhood: true,
+            city: true,
+            state: true,
+          },
+        },
+        serviceType: true,
+        photos: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const pricePerKm = tech.displacementPricePerKm ?? 2.5;
+    const minFee = tech.minDisplacementFee ?? 10;
+
+    const withEstimate = list.map((req) => {
+      const clientLat = req.client?.latitude;
+      const clientLng = req.client?.longitude;
+      const distKm = useTechCoords && clientLat != null && clientLng != null
+        ? this.haversineKm(useTechCoords.lat, useTechCoords.lng, clientLat, clientLng)
+        : null;
+      const displacementValue = distKm != null ? Math.max(minFee, distKm * pricePerKm) : minFee;
+      const totalEstimated = (req.baseValue ?? 0) + displacementValue;
+      const inRadius = distKm != null && radiusKm > 0 ? distKm <= radiusKm : true;
+      return {
+        ...req,
+        distanceKm: distKm != null ? Math.round(distKm * 10) / 10 : null,
+        displacementValueEstimated: Math.round(displacementValue * 100) / 100,
+        totalEstimated: Math.round(totalEstimated * 100) / 100,
+        inRadius,
+      };
+    });
+
+    // Ordenar por distância (mais perto primeiro) e filtrar por raio se coordenadas disponíveis
+    const filtered = useTechCoords && radiusKm > 0
+      ? withEstimate.filter((r) => r.inRadius).sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999))
+      : withEstimate.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+
+    return filtered;
+  }
+
+  /** Técnico aceita pedido On Demand. Calcula deslocamento e define preço final. */
+  async acceptRequest(serviceId: string, technicianId: string) {
+    const service = await this.prisma.serviceRequest.findUnique({
+      where: { id: serviceId },
+      include: {
+        client: { select: { latitude: true, longitude: true, deviceToken: true, name: true } },
+        serviceType: true,
+      },
+    });
+    if (!service) throw new NotFoundException('Pedido não encontrado.');
+    if (service.flow !== 'on_demand') {
+      throw new BadRequestException('Este pedido não é On Demand. Use o fluxo de orçamentos.');
+    }
+    if (service.status !== 'Disponível') {
+      throw new BadRequestException('Este pedido já foi aceito ou não está mais disponível.');
+    }
+    if (service.technicianId) {
+      throw new BadRequestException('Este pedido já possui técnico.');
+    }
+
+    const tech = await this.prisma.user.findUnique({
+      where: { id: technicianId },
+      select: {
+        latitude: true,
+        longitude: true,
+        displacementPricePerKm: true,
+        minDisplacementFee: true,
+      },
+    });
+    if (!tech) throw new NotFoundException('Técnico não encontrado.');
+
+    const pricePerKm = tech.displacementPricePerKm ?? 2.5;
+    const minFee = tech.minDisplacementFee ?? 10;
+    const clientLat = service.client?.latitude;
+    const clientLng = service.client?.longitude;
+    const distKm =
+      clientLat != null && clientLng != null && tech.latitude != null && tech.longitude != null
+        ? this.haversineKm(tech.latitude, tech.longitude, clientLat, clientLng)
+        : 0;
+    const displacementValue = Math.max(minFee, distKm * pricePerKm);
+    const totalPrice = (service.baseValue ?? 0) + displacementValue;
+
+    await this.prisma.serviceRequest.update({
+      where: { id: serviceId },
+      data: {
+        technicianId,
+        status: 'Aceito',
+        price: Math.round(totalPrice * 100) / 100,
+        baseValue: service.baseValue ?? undefined,
+        displacementValue: Math.round(displacementValue * 100) / 100,
+        acceptedAt: new Date(),
+      },
+    });
+
+    if (service.client?.deviceToken) {
+      await this.notificationService.sendPush(
+        service.client.deviceToken,
+        'Técnico a caminho!',
+        'Um técnico aceitou seu pedido. Você pode acompanhar a rota no app.',
+      );
+    }
+
+    return {
+      message: 'Pedido aceito. O cliente foi notificado.',
+      serviceId,
+      price: Math.round(totalPrice * 100) / 100,
+      displacementValue: Math.round(displacementValue * 100) / 100,
+    };
+  }
+
+  // 2. Histórico: Meus Serviços (cliente)
   async findAllByUser(userId: string) {
     if (!userId) throw new BadRequestException('UserId obrigatório');
 
@@ -59,12 +310,26 @@ export class ServiceRequestService {
         where: { clientId: userId },
         include: {
           technician: { select: { name: true, photo: true } },
+          serviceType: true,
         },
         orderBy: { createdAt: 'desc' },
       });
     } catch (error) {
       throw new InternalServerErrorException('Erro ao buscar serviços.');
     }
+  }
+
+  /** Pedidos que o técnico aceitou (On Demand ou agendados) — "Meus atendimentos". */
+  async findAllByTechnician(technicianId: string) {
+    if (!technicianId) throw new BadRequestException('technicianId obrigatório');
+    return this.prisma.serviceRequest.findMany({
+      where: { technicianId },
+      include: {
+        client: { select: { name: true, photo: true, address: true, number: true, neighborhood: true, city: true, state: true, latitude: true, longitude: true, phone: true } },
+        serviceType: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
   // Função auxiliar para calcular distância (Haversine)
@@ -102,6 +367,7 @@ export class ServiceRequestService {
             },
           },
           technician: true,
+          serviceType: true,
           photos: true,
           payment: true,
           rating: true,
@@ -380,10 +646,11 @@ export class ServiceRequestService {
       });
       if (!service) throw new NotFoundException('Serviço não encontrado.');
 
-      // Validar que o serviço pode ser cancelado (apenas em Aceito ou Em Andamento)
-      if (service.status !== 'Aceito' && service.status !== 'Em Andamento') {
+      // Validar que o serviço pode ser cancelado (Disponível = On Demand sem técnico; Aceito; Em Andamento)
+      const cancellable = ['Disponível', 'Aceito', 'Em Andamento'].includes(service.status);
+      if (!cancellable) {
         throw new BadRequestException(
-          'Apenas serviços com status "Aceito" ou "Em Andamento" podem ser cancelados.',
+          'Este serviço não pode ser cancelado no status atual.',
         );
       }
 
@@ -720,6 +987,12 @@ export class ServiceRequestService {
         ? {
             ...service.payment,
             paymentMethod: service.payment.paymentMethod ?? 'Não informado',
+          }
+        : null,
+      splitBreakdown: service.payment
+        ? {
+            platformShare: service.payment.platformShare ?? null,
+            technicianShare: service.payment.technicianShare ?? null,
           }
         : null,
       documents: service.invoiceNumber || service.invoiceUrl

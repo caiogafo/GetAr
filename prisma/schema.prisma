@@ -68,6 +68,10 @@ model User {
   workDescription   String?   // Descrição do trabalho do técnico
   portfolioPhotos   TechnicianPortfolioPhoto[]
 
+  // --- ON DEMAND (Tabela GetAR) — credenciado/técnico ---
+  displacementPricePerKm Float?  // R$/km (deslocamento)
+  minDisplacementFee     Float?  // Taxa mínima de deslocamento (R$)
+
   // Relações do App
   clientServices    ServiceRequest[]   @relation("ClientServices")
   technicianServices ServiceRequest[]  @relation("TechServices") 
@@ -167,6 +171,21 @@ model PasswordResetToken {
 }
 
 // ==========================================
+// TABELA DE SERVIÇOS PADRONIZADOS (GetAR - On Demand)
+// ==========================================
+
+model ServiceType {
+  id                String   @id @default(uuid())
+  name              String   // Ex: "Higienização Simples"
+  basePrice         Float    // Valor base fixo (R$)
+  estimatedMinutes  Int?     // Tempo estimado em minutos
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  serviceRequests   ServiceRequest[]
+}
+
+// ==========================================
 // FLUXO DE SERVIÇO AVULSO
 // ==========================================
 
@@ -182,6 +201,14 @@ model ServiceRequest {
   finishedAt        DateTime?      
   price             Float?         
   biddingEndsAt     DateTime?      // Prazo para técnicos enviarem orçamento ("Vence em X min" / Expirado)
+
+  // --- FLUXO ON DEMAND (tipo Uber) ---
+  flow              String         @default("scheduled")  // "on_demand" | "scheduled"
+  serviceTypeId     String?
+  serviceType       ServiceType?   @relation(fields: [serviceTypeId], references: [id])
+  baseValue         Float?         // Valor base do serviço (tabela GetAR)
+  displacementValue Float?         // Valor do deslocamento (preenchido no aceite)
+  acceptedAt        DateTime?     // Quando o técnico aceitou (KPI TMA)
 
   biometricCheckIn  Boolean        @default(false)
   biometricCheckOut Boolean        @default(false)
@@ -394,6 +421,9 @@ model Payment {
   // Estorno (painel financeiro)
   refundedAt     DateTime?
   refundedBy     String?        // "ADMIN" | "SISTEMA"
+  // Split: parte plataforma vs técnico (para exibição e relatórios)
+  platformShare   Float?        // Valor que fica com a plataforma (taxa)
+  technicianShare Float?        // Valor que fica com o técnico
 }
 
 model Wallet {
