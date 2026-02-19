@@ -1,71 +1,126 @@
-import multer from 'multer';
-import path from 'path';
-import crypto from 'crypto';
-import { S3Client } from '@aws-sdk/client-s3';
-import multerS3 from 'multer-s3';
-import dotenv from 'dotenv';
+/**
+ * Config de upload: AWS S3 (quando credenciais presentes) ou disco local como fallback.
+ * S3 evita travamentos por timeout configurado e tratamento de erro.
+ */
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const multer = require('multer');
 
-dotenv.config();
+const LIMIT_MB = 5;
+const allowedMimes = [
+  'image/jpeg',
+  'image/pjpeg',
+  'image/jpg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'image/x-png',
+  'application/pdf',
+];
 
-// Configuração do Cliente S3
-const s3Config = new S3Client({
-  region: process.env.AWS_REGION,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID as string,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY as string,
-  },
-});
-
-const storageTypes = {
-  local: multer.diskStorage({
-    destination: (req, file, cb) => {
-      cb(null, path.resolve(__dirname, '..', '..', 'uploads'));
-    },
-    filename: (req, file, cb) => {
-      crypto.randomBytes(16, (err, hash) => {
-        if (err) cb(err, '');
-        const fileName = `${hash.toString('hex')}-${file.originalname}`;
-        cb(null, fileName);
-      });
-    },
-  }),
-  s3: multerS3({
-    s3: s3Config,
-    bucket: process.env.AWS_BUCKET_NAME as string,
-    contentType: multerS3.AUTO_CONTENT_TYPE,
-    acl: 'public-read', // Arquivo fica público para o app conseguir ler
-    key: (req, file, cb) => {
-      crypto.randomBytes(16, (err, hash) => {
-        if (err) cb(err, '');
-        const fileName = `${hash.toString('hex')}-${file.originalname}`;
-        cb(null, fileName);
-      });
-    },
-  }),
+const fileFilter = (_req: any, file: any, cb: (e: Error | null, accept?: boolean) => void) => {
+  const mime = (file.mimetype || '').toLowerCase().split(';')[0].trim();
+  if (allowedMimes.includes(mime)) {
+    cb(null, true);
+  } else {
+    cb(new Error(`Invalid file type: ${mime || '(vazio)'}`));
+  }
 };
 
-// Aqui escolhemos: se tiver chaves AWS configuradas, usa S3. Se não, usa Local.
-const storageMode = process.env.AWS_ACCESS_KEY_ID ? 's3' : 'local';
+/** Verifica se temos credenciais AWS para usar S3 */
+function useS3(): boolean {
+  return !!(
+    process.env.AWS_ACCESS_KEY_ID &&
+    process.env.AWS_SECRET_ACCESS_KEY &&
+    process.env.AWS_BUCKET_NAME
+  );
+}
 
-export const upload = multer({
-  dest: path.resolve(__dirname, '..', '..', 'uploads'),
-  storage: storageTypes[storageMode],
-  limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB
-  },
-  fileFilter: (req, file, cb) => {
-    const allowedMimes = [
-      'image/jpeg',
-      'image/pjpeg',
-      'image/png',
-      'image/gif',
-      'application/pdf' // Útil para laudos
-    ];
+/** Storage em disco (fallback quando S3 não está configurado) */
+const uploadsDir = path.resolve(__dirname, '..', '..', 'uploads');
+try {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+} catch (e) {
+  console.warn('[multer] Pasta uploads:', (e as Error).message);
+}
 
-    if (allowedMimes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Invalid file type.'));
+const diskStorage = multer.diskStorage({
+  destination: (_req: any, _file: any, cb: (e: Error | null, p?: string) => void) => {
+    try {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+    } catch (e) {
+      return cb(e as Error, '');
     }
+    cb(null, uploadsDir);
+  },
+  filename: (_req: any, file: any, cb: (e: Error | null, n?: string) => void) => {
+    crypto.randomBytes(16, (err, hash) => {
+      if (err) return cb(err, '');
+      const ext = (file.originalname || 'file').split('.').pop() || '';
+      const name = `${hash.toString('hex')}${ext ? '.' + ext : ''}`;
+      cb(null, name);
+    });
   },
 });
+
+/** Opções comuns (limite e fileFilter) */
+const commonOptions = {
+  limits: { fileSize: LIMIT_MB * 1024 * 1024 },
+  fileFilter,
+};
+
+/** Storage S3 (multer-s3 com @aws-sdk/client-s3) — evita travamento com timeout */
+function createS3Storage() {
+  const multerS3 = require('multer-s3');
+  const { S3Client } = require('@aws-sdk/client-s3');
+  const region = process.env.AWS_REGION || 'us-east-1';
+  const bucket = process.env.AWS_BUCKET_NAME!;
+
+  const s3 = new S3Client({
+    region,
+    credentials: {
+      accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+      secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+    },
+  });
+
+  return multerS3({
+    s3,
+    bucket,
+    contentType: (req: any, file: any, cb: (e: Error | null, t?: string) => void) => {
+      cb(null, file.mimetype || 'application/octet-stream');
+    },
+    key: (_req: any, file: any, cb: (e: Error | null, key?: string) => void) => {
+      crypto.randomBytes(16, (err: Error | null, hash: Buffer) => {
+        if (err) return cb(err, undefined);
+        const ext = (file.originalname || '').split('.').pop() || '';
+        const key = `uploads/${hash.toString('hex')}${ext ? '.' + ext : ''}`;
+        cb(null, key);
+      });
+    },
+  });
+}
+
+const storage = useS3() ? createS3Storage() : diskStorage;
+
+/** Opções para FileInterceptor — POST /mobile/upload (1 arquivo, 5MB). */
+export const multerOptions = {
+  storage,
+  ...commonOptions,
+};
+
+/** Opções para FilesInterceptor — até 10 fotos, 5MB cada (ex.: POST /mobile/services/request). */
+export const multerOptionsMultiple = {
+  storage,
+  ...commonOptions,
+};
+
+export const upload = multer(multerOptions);
+
+/** Indica se o upload atual está usando S3 (para montar URL na resposta). */
+export function isS3Upload(): boolean {
+  return useS3();
+}

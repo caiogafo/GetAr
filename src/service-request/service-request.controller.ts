@@ -47,6 +47,7 @@ export class ServiceRequestController {
         flow: { type: 'string', enum: ['on_demand', 'scheduled'] },
         clientId: { type: 'string' },
         serviceTypeId: { type: 'string', description: 'Obrigatório se flow=on_demand' },
+        addressId: { type: 'string', description: 'UUID do endereço do atendimento (opcional). Se enviado, lista e detalhe do técnico mostram esse endereço.' },
         type: { type: 'string', description: 'Obrigatório se flow=scheduled' },
         description: { type: 'string' },
         scheduledDate: { type: 'string', format: 'date-time' },

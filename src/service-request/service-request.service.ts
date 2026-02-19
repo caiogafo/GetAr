@@ -45,8 +45,23 @@ export class ServiceRequestService {
   }
 
   // 1. Criar Solicitação — suporta fluxo On Demand (tipo Uber) ou Agendamento (orçamentos)
+  /** Monta addressSummary e address (linha única) a partir de objeto com street, number, complement?, neighborhood, city, state. */
+  private buildAddressDisplay(obj: { street?: string; number?: string; complement?: string | null; neighborhood?: string; city?: string; state?: string }) {
+    const street = obj.street ?? '';
+    const number = obj.number ?? '';
+    const complement = obj.complement?.trim() || '';
+    const neighborhood = obj.neighborhood ?? '';
+    const city = obj.city ?? '';
+    const state = obj.state ?? '';
+    const line1 = [street, number].filter(Boolean).join(', ');
+    const line2 = [neighborhood, city, state].filter(Boolean).join(', ');
+    const address = [line1, complement, line2].filter(Boolean).join(' - ').trim();
+    return { addressSummary: address || `${neighborhood}, ${city}, ${state}`.replace(/^,\s*/, ''), address };
+  }
+
   async create(data: any) {
     const clientId = this.pick(data.clientId);
+    const addressId = this.pick(data.addressId);
     const flow = this.pick(data.flow) || 'scheduled';
     const serviceTypeId = this.pick(data.serviceTypeId);
     const type = this.pick(data.type);
@@ -55,6 +70,11 @@ export class ServiceRequestService {
     const period = this.pick(data.period);
     const startTime = this.pick(data.startTime);
     const biddingEndsAt = this.pick(data.biddingEndsAt);
+
+    if (addressId) {
+      const addr = await this.prisma.address.findFirst({ where: { id: addressId, userId: clientId } });
+      if (!addr) throw new BadRequestException('Endereço não encontrado ou não pertence ao cliente.');
+    }
 
     // --- Fluxo On Demand: valor já definido pela tabela GetAR, pedido aparece na hora para técnicos ---
     if (flow === 'on_demand') {
@@ -67,12 +87,28 @@ export class ServiceRequestService {
       if (!serviceType) {
         throw new BadRequestException('Tipo de serviço não encontrado ou inativo.');
       }
-      const client = await this.prisma.user.findUnique({
-        where: { id: clientId },
-        select: { latitude: true, longitude: true },
-      });
-      if (!client) throw new BadRequestException('Cliente não encontrado.');
-      if (client.latitude == null || client.longitude == null) {
+      let clientLat: number | null = null;
+      let clientLng: number | null = null;
+      if (addressId) {
+        const addr = await this.prisma.address.findUnique({
+          where: { id: addressId },
+          select: { latitude: true, longitude: true },
+        });
+        if (addr?.latitude != null && addr?.longitude != null) {
+          clientLat = addr.latitude;
+          clientLng = addr.longitude;
+        }
+      }
+      if (clientLat == null || clientLng == null) {
+        const client = await this.prisma.user.findUnique({
+          where: { id: clientId },
+          select: { latitude: true, longitude: true },
+        });
+        if (!client) throw new BadRequestException('Cliente não encontrado.');
+        clientLat = client.latitude ?? null;
+        clientLng = client.longitude ?? null;
+      }
+      if (clientLat == null || clientLng == null) {
         throw new BadRequestException(
           'Para solicitação On Demand, o endereço do cliente precisa ter geolocalização (latitude/longitude).',
         );
@@ -87,6 +123,7 @@ export class ServiceRequestService {
       const service = await this.prisma.serviceRequest.create({
         data: {
           clientId,
+          addressId: addressId || undefined,
           flow: 'on_demand',
           serviceTypeId: serviceType.id,
           type: serviceType.name,
@@ -101,7 +138,7 @@ export class ServiceRequestService {
 
       // Push para técnicos próximos (ex.: raio 30 km)
       const radiusKm = typeof data.radiusKm === 'number' ? data.radiusKm : 30;
-      const nearby = await this.getTechniciansNearby(client.latitude, client.longitude, radiusKm);
+      const nearby = await this.getTechniciansNearby(clientLat, clientLng, radiusKm);
       for (const tech of nearby) {
         if (tech.deviceToken) {
           await this.notificationService.sendPush(
@@ -133,6 +170,7 @@ export class ServiceRequestService {
       const service = await this.prisma.serviceRequest.create({
         data: {
           clientId,
+          addressId: addressId || undefined,
           type,
           description: description || null,
           scheduledDate: scheduledDate ? new Date(scheduledDate) : null,
@@ -191,11 +229,13 @@ export class ServiceRequestService {
             longitude: true,
             address: true,
             number: true,
+            complement: true,
             neighborhood: true,
             city: true,
             state: true,
           },
         },
+        serviceAddress: true,
         serviceType: true,
         photos: true,
       },
@@ -206,8 +246,10 @@ export class ServiceRequestService {
     const minFee = tech.minDisplacementFee ?? 10;
 
     const withEstimate = list.map((req) => {
-      const clientLat = req.client?.latitude;
-      const clientLng = req.client?.longitude;
+      const addressSource = req.serviceAddress ?? req.client;
+      const clientLat = addressSource?.latitude ?? req.client?.latitude;
+      const clientLng = addressSource?.longitude ?? req.client?.longitude;
+      const enrichedClient = this.enrichClientWithAddress(req);
       const distKm = useTechCoords && clientLat != null && clientLng != null
         ? this.haversineKm(useTechCoords.lat, useTechCoords.lng, clientLat, clientLng)
         : null;
@@ -216,6 +258,7 @@ export class ServiceRequestService {
       const inRadius = distKm != null && radiusKm > 0 ? distKm <= radiusKm : true;
       return {
         ...req,
+        client: enrichedClient,
         distanceKm: distKm != null ? Math.round(distKm * 10) / 10 : null,
         displacementValueEstimated: Math.round(displacementValue * 100) / 100,
         totalEstimated: Math.round(totalEstimated * 100) / 100,
@@ -237,6 +280,7 @@ export class ServiceRequestService {
       where: { id: serviceId },
       include: {
         client: { select: { latitude: true, longitude: true, deviceToken: true, name: true } },
+        serviceAddress: { select: { latitude: true, longitude: true } },
         serviceType: true,
       },
     });
@@ -264,8 +308,9 @@ export class ServiceRequestService {
 
     const pricePerKm = tech.displacementPricePerKm ?? 2.5;
     const minFee = tech.minDisplacementFee ?? 10;
-    const clientLat = service.client?.latitude;
-    const clientLng = service.client?.longitude;
+    const addressSource = service.serviceAddress ?? service.client;
+    const clientLat = addressSource?.latitude ?? service.client?.latitude;
+    const clientLng = addressSource?.longitude ?? service.client?.longitude;
     const distKm =
       clientLat != null && clientLng != null && tech.latitude != null && tech.longitude != null
         ? this.haversineKm(tech.latitude, tech.longitude, clientLat, clientLng)
@@ -319,17 +364,45 @@ export class ServiceRequestService {
     }
   }
 
+  /** Enriquece o objeto client com endereço do atendimento (serviceAddress se houver) e addressSummary. */
+  private enrichClientWithAddress(service: { client: any; serviceAddress?: any }) {
+    const source = service.serviceAddress ?? service.client;
+    if (!source) return service.client;
+    const base = service.client as any;
+    const addr = service.serviceAddress
+      ? { street: source.street, number: source.number, complement: source.complement, neighborhood: source.neighborhood, city: source.city, state: source.state }
+      : { street: source.address, number: source.number, complement: source.complement, neighborhood: source.neighborhood, city: source.city, state: source.state };
+    const { addressSummary, address: addressLine } = this.buildAddressDisplay(addr);
+    return {
+      ...base,
+      address: addressLine,
+      number: source.number,
+      complement: source.complement ?? null,
+      neighborhood: source.neighborhood,
+      city: source.city,
+      state: source.state,
+      latitude: source.latitude ?? base.latitude,
+      longitude: source.longitude ?? base.longitude,
+      addressSummary,
+    };
+  }
+
   /** Pedidos que o técnico aceitou (On Demand ou agendados) — "Meus atendimentos". */
   async findAllByTechnician(technicianId: string) {
     if (!technicianId) throw new BadRequestException('technicianId obrigatório');
-    return this.prisma.serviceRequest.findMany({
+    const list = await this.prisma.serviceRequest.findMany({
       where: { technicianId },
       include: {
-        client: { select: { name: true, photo: true, address: true, number: true, neighborhood: true, city: true, state: true, latitude: true, longitude: true, phone: true } },
+        client: { select: { id: true, name: true, photo: true, address: true, number: true, complement: true, neighborhood: true, city: true, state: true, latitude: true, longitude: true, phone: true } },
+        serviceAddress: true,
         serviceType: true,
       },
       orderBy: { createdAt: 'desc' },
     });
+    return list.map((s) => ({
+      ...s,
+      client: this.enrichClientWithAddress(s),
+    }));
   }
 
   // Função auxiliar para calcular distância (Haversine)
@@ -366,6 +439,7 @@ export class ServiceRequestService {
               longitude: true,
             },
           },
+          serviceAddress: true,
           technician: true,
           serviceType: true,
           photos: true,
@@ -381,10 +455,10 @@ export class ServiceRequestService {
       // Buscar oferta aceita para pegar o comentário
       const acceptedOffer = service.offers.find((offer) => offer.status === 'Aceito');
 
-      // Se houver técnico, calcular contagem de serviços concluídos e distância
+      // Se houver técnico, calcular contagem de serviços concluídos e distância (usar endereço do atendimento para lat/lng)
+      const addressSource = service.serviceAddress ?? service.client;
       let technicianData = null;
       if (service.technician) {
-        // Contar serviços concluídos do técnico
         const totalServices = await this.prisma.serviceRequest.count({
           where: {
             technicianId: service.technician.id,
@@ -392,21 +466,21 @@ export class ServiceRequestService {
           },
         });
 
-        // Calcular distância entre técnico e cliente (se ambos têm coordenadas)
         let distanceKm: number | null = null;
+        const lat = addressSource?.latitude ?? service.client?.latitude;
+        const lng = addressSource?.longitude ?? service.client?.longitude;
         if (
           service.technician.latitude != null &&
           service.technician.longitude != null &&
-          service.client?.latitude != null &&
-          service.client?.longitude != null
+          lat != null &&
+          lng != null
         ) {
           distanceKm = this.haversineKm(
             service.technician.latitude,
             service.technician.longitude,
-            service.client.latitude,
-            service.client.longitude,
+            lat,
+            lng,
           );
-          // Arredondar para 1 casa decimal
           distanceKm = Math.round(distanceKm * 10) / 10;
         }
 
@@ -420,19 +494,21 @@ export class ServiceRequestService {
       const isAssignedTechnician = technicianId && service.technicianId === technicianId;
       const shouldMaskAddress = technicianId != null && !isAssignedTechnician;
 
+      const enrichedClient = this.enrichClientWithAddress(service);
+
       if (shouldMaskAddress && service.client) {
-        const c = service.client as any;
-        const addressSummary = [c.complement || '', c.neighborhood || '', c.city || '', c.state || '']
+        const c = enrichedClient as any;
+        const summary = [c.complement || '', c.neighborhood || '', c.city || '', c.state || '']
           .filter(Boolean)
           .join(' - ') || `${c.neighborhood || ''}, ${c.city || ''}, ${c.state || ''}`.replace(/^,\s*/, '');
         return {
           ...service,
           client: {
-            ...service.client,
+            ...enrichedClient,
             address: '(você verá completo após aprovação do orçamento)',
             number: '',
             addressMasked: true,
-            addressSummary: addressSummary.trim() || `${c.neighborhood || ''}, ${c.city || ''}, ${c.state || ''}`.trim(),
+            addressSummary: summary.trim() || `${c.neighborhood || ''}, ${c.city || ''}, ${c.state || ''}`.trim(),
           },
           technician: technicianData,
           acceptedOffer: acceptedOffer
@@ -446,6 +522,7 @@ export class ServiceRequestService {
 
       return {
         ...service,
+        client: enrichedClient,
         technician: technicianData,
         acceptedOffer: acceptedOffer
           ? {
@@ -688,7 +765,7 @@ export class ServiceRequestService {
         throw new BadRequestException('Biometria falhou.');
       }
 
-      // Buscar serviço com dados do cliente
+      // Buscar serviço com dados do cliente (e endereço do atendimento se houver)
       const service = await this.prisma.serviceRequest.findUnique({
         where: { id },
         include: {
@@ -703,6 +780,7 @@ export class ServiceRequestService {
               deviceToken: true,
             },
           },
+          serviceAddress: { select: { latitude: true, longitude: true } },
           technician: {
             select: {
               id: true,
@@ -723,9 +801,10 @@ export class ServiceRequestService {
         throw new BadRequestException('Apenas serviços com status "Aceito" podem ter chegada confirmada.');
       }
 
+      const addrCoords = service.serviceAddress ?? service.client;
       // Validar localização se fornecida
       if (data.latitude != null && data.longitude != null) {
-        if (service.client.latitude == null || service.client.longitude == null) {
+        if (addrCoords.latitude == null || addrCoords.longitude == null) {
           throw new BadRequestException(
             'Endereço do cliente não possui coordenadas. Não é possível validar localização.',
           );
@@ -734,8 +813,8 @@ export class ServiceRequestService {
         const distanceKm = this.haversineKm(
           data.latitude,
           data.longitude,
-          service.client.latitude,
-          service.client.longitude,
+          addrCoords.latitude,
+          addrCoords.longitude,
         );
 
         // Raio máximo permitido: 100 metros (0.1 km)
@@ -769,12 +848,12 @@ export class ServiceRequestService {
 
       return {
         message: 'Chegada confirmada. Serviço iniciado.',
-        distanceKm: data.latitude != null && data.longitude != null
+        distanceKm: data.latitude != null && data.longitude != null && addrCoords.latitude != null && addrCoords.longitude != null
           ? this.haversineKm(
               data.latitude,
               data.longitude,
-              service.client.latitude!,
-              service.client.longitude!,
+              addrCoords.latitude,
+              addrCoords.longitude,
             )
           : null,
       };
@@ -805,7 +884,7 @@ export class ServiceRequestService {
         throw new BadRequestException('Biometria falhou.');
       }
 
-      // Buscar serviço com dados do cliente e técnico
+      // Buscar serviço com dados do cliente e técnico (e endereço do atendimento se houver)
       const service = await this.prisma.serviceRequest.findUnique({
         where: { id },
         include: {
@@ -822,6 +901,7 @@ export class ServiceRequestService {
               deviceToken: true,
             },
           },
+          serviceAddress: { select: { latitude: true, longitude: true } },
           technician: {
             select: {
               id: true,
@@ -851,9 +931,10 @@ export class ServiceRequestService {
         throw new BadRequestException('Este serviço ainda não possui técnico atribuído.');
       }
 
+      const addrCoords = service.serviceAddress ?? service.client;
       // Validar localização se fornecida
       if (data.latitude != null && data.longitude != null) {
-        if (service.client.latitude == null || service.client.longitude == null) {
+        if (addrCoords.latitude == null || addrCoords.longitude == null) {
           throw new BadRequestException(
             'Seu endereço não possui coordenadas. Não é possível validar localização.',
           );
@@ -862,8 +943,8 @@ export class ServiceRequestService {
         const distanceKm = this.haversineKm(
           data.latitude,
           data.longitude,
-          service.client.latitude,
-          service.client.longitude,
+          addrCoords.latitude,
+          addrCoords.longitude,
         );
 
         // Raio máximo permitido: 100 metros (0.1 km)
@@ -897,12 +978,12 @@ export class ServiceRequestService {
 
       return {
         message: 'Chegada do técnico confirmada. Serviço iniciado.',
-        distanceKm: data.latitude != null && data.longitude != null
+        distanceKm: data.latitude != null && data.longitude != null && addrCoords.latitude != null && addrCoords.longitude != null
           ? this.haversineKm(
               data.latitude,
               data.longitude,
-              service.client.latitude!,
-              service.client.longitude!,
+              addrCoords.latitude,
+              addrCoords.longitude,
             )
           : null,
       };
@@ -936,6 +1017,7 @@ export class ServiceRequestService {
             state: true,
           },
         },
+        serviceAddress: true,
         technician: {
           select: {
             id: true,
@@ -954,11 +1036,13 @@ export class ServiceRequestService {
     if (!service) throw new NotFoundException('Serviço não encontrado.');
 
     const acceptedOffer = service.offers[0];
+    const addr = service.serviceAddress ?? service.client;
+    const street = addr && 'street' in addr ? addr.street : (addr && 'address' in addr ? addr.address : null);
     const addressLine = [
-      service.client?.address,
-      service.client?.number,
-      service.client?.complement,
-      [service.client?.neighborhood, service.client?.city, service.client?.state].filter(Boolean).join(', '),
+      street,
+      addr?.number,
+      addr?.complement,
+      [addr?.neighborhood, addr?.city, addr?.state].filter(Boolean).join(', '),
     ]
       .filter(Boolean)
       .join(', ');

@@ -1,7 +1,9 @@
-import { Controller, Get, Post, Body, Patch, Param, UseInterceptors, UploadedFiles, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, UseInterceptors, UploadedFiles, UploadedFile, UseFilters } from '@nestjs/common';
 import { FilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { PmocService } from './pmoc.service';
-import { ApiTags, ApiOperation, ApiConsumes } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { multerOptionsMultiple } from '../config/multer';
+import { MulterExceptionFilter } from '../common/filters/multer-exception.filter';
 
 @ApiTags('📱 MOBILE - PMOC')
 @Controller('mobile/pmoc')
@@ -15,11 +17,22 @@ export class PmocController {
   }
 
   @Patch('step2/:id')
-  @ApiOperation({ summary: 'Finalizar solicitação PMOC - Etapa 2' })
+  @ApiOperation({ summary: 'Finalizar solicitação PMOC - Etapa 2 (multipart: observations + photos)' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FilesInterceptor('photos', 10))
-  async finishStep2(@Param('id') id: string, @Body() body: any, @UploadedFiles() files: Array<Express.Multer.File>) {
-    return this.pmocService.finishRequest(id, body.observations, files);
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        observations: { type: 'string', description: 'Texto em text/plain' },
+        photos: { type: 'array', items: { type: 'string', format: 'binary' }, maxItems: 10, description: 'Até 10 imagens (jpeg, png, webp, gif)' },
+      },
+    },
+  })
+  @UseFilters(MulterExceptionFilter)
+  @UseInterceptors(FilesInterceptor('photos', 10, multerOptionsMultiple))
+  async finishStep2(@Param('id') id: string, @Body() body: any, @UploadedFiles() files?: Array<Express.Multer.File>) {
+    const observations = typeof body?.observations === 'string' ? body.observations : (Array.isArray(body?.observations) ? body.observations?.[0] : '') ?? '';
+    return this.pmocService.finishRequest(id, observations, files ?? []);
   }
 
   @Get('available')

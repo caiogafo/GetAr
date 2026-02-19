@@ -230,6 +230,9 @@ model ServiceRequest {
   clientId          String
   client            User           @relation("ClientServices", fields: [clientId], references: [id])
   
+  addressId         String?        // Endereço do atendimento (se cliente escolheu um da lista)
+  serviceAddress    Address?       @relation(fields: [addressId], references: [id])
+  
   technicianId      String?
   technician        User?          @relation("TechServices", fields: [technicianId], references: [id])
   
@@ -497,9 +500,13 @@ model Address {
   city         String
   state        String
   isDefault    Boolean  @default(false)
+  latitude     Float?   // Para fluxo On Demand (geolocalização do endereço)
+  longitude    Float?
   userId       String
   user         User     @relation(fields: [userId], references: [id])
   createdAt    DateTime @default(now())
+
+  serviceRequests ServiceRequest[] // Pedidos que usam este endereço como local do atendimento
 }
 
 // ==========================================

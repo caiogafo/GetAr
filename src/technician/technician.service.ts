@@ -10,6 +10,43 @@ export type TechnicianCategory = (typeof TECHNICIAN_CATEGORIES)[number];
 export class TechnicianService {
   constructor(private prisma: PrismaService) {}
 
+  /** Monta addressSummary e address (linha única) para o Android. */
+  private buildAddressDisplay(obj: { street?: string; address?: string; number?: string; complement?: string | null; neighborhood?: string; city?: string; state?: string }) {
+    const street = obj.street ?? obj.address ?? '';
+    const number = obj.number ?? '';
+    const complement = obj.complement?.trim() || '';
+    const neighborhood = obj.neighborhood ?? '';
+    const city = obj.city ?? '';
+    const state = obj.state ?? '';
+    const line1 = [street, number].filter(Boolean).join(', ');
+    const line2 = [neighborhood, city, state].filter(Boolean).join(', ');
+    const address = [line1, complement, line2].filter(Boolean).join(' - ').trim();
+    return { addressSummary: address || `${neighborhood}, ${city}, ${state}`.replace(/^,\s*/, ''), address };
+  }
+
+  /** Enriquece client com endereço do atendimento (serviceAddress se houver) e addressSummary. */
+  private enrichClientWithAddress(service: { client: any; serviceAddress?: any }) {
+    const source = service.serviceAddress ?? service.client;
+    if (!source) return service.client;
+    const base = service.client as any;
+    const addr = service.serviceAddress
+      ? { street: source.street, number: source.number, complement: source.complement, neighborhood: source.neighborhood, city: source.city, state: source.state }
+      : { address: source.address, number: source.number, complement: source.complement, neighborhood: source.neighborhood, city: source.city, state: source.state };
+    const { addressSummary, address: addressLine } = this.buildAddressDisplay(addr);
+    return {
+      ...base,
+      address: addressLine,
+      number: source.number,
+      complement: source.complement ?? null,
+      neighborhood: source.neighborhood,
+      city: source.city,
+      state: source.state,
+      latitude: source.latitude ?? base.latitude,
+      longitude: source.longitude ?? base.longitude,
+      addressSummary,
+    };
+  }
+
   /** Lista categorias para o dropdown da tela Bem-vindo (por enquanto: Pintar e Manutenção). */
   getCategories(): string[] {
     return [...TECHNICIAN_CATEGORIES];
@@ -280,9 +317,10 @@ export class TechnicianService {
 
   /**
    * Serviços agendados do técnico (tela Lista - aba Agendados).
+   * Client traz endereço do atendimento (serviceAddress se houver) e addressSummary.
    */
   async getScheduledServicesForTechnician(technicianId: string) {
-    return this.prisma.serviceRequest.findMany({
+    const list = await this.prisma.serviceRequest.findMany({
       where: {
         technicianId,
         status: { in: ['Aceito', 'Em Andamento'] },
@@ -303,17 +341,23 @@ export class TechnicianService {
             longitude: true,
           },
         },
+        serviceAddress: true,
         photos: { select: { id: true, url: true } },
       },
       orderBy: { scheduledDate: 'asc' },
     });
+    return list.map((s) => ({
+      ...s,
+      client: this.enrichClientWithAddress(s),
+    }));
   }
 
   /**
    * Serviços finalizados do técnico (tela Lista - cards "Finalizado").
+   * Client traz endereço do atendimento (serviceAddress se houver) e addressSummary.
    */
   async getCompletedServicesForTechnician(technicianId: string) {
-    return this.prisma.serviceRequest.findMany({
+    const list = await this.prisma.serviceRequest.findMany({
       where: {
         technicianId,
         status: 'Concluído',
@@ -334,10 +378,15 @@ export class TechnicianService {
             longitude: true,
           },
         },
+        serviceAddress: true,
         photos: { select: { id: true, url: true } },
       },
       orderBy: { finishedAt: 'desc' },
     });
+    return list.map((s) => ({
+      ...s,
+      client: this.enrichClientWithAddress(s),
+    }));
   }
 
   /**
