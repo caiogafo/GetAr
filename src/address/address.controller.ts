@@ -1,28 +1,35 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query, UseGuards, Req } from '@nestjs/common';
 import { AddressService } from './address.service';
-import { ApiTags, ApiOperation, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt.guard';
+import { Request } from 'express';
 
 @ApiTags('📱 MOBILE - ENDEREÇO')
-@Controller('mobile/address') // As rotas serão /mobile/address/...
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard)
+@Controller('mobile/address')
 export class AddressController {
   constructor(private readonly addressService: AddressService) {}
 
-  @Get(':userId')
+  @Get()
   @ApiOperation({ summary: 'Listar endereços do usuário' })
-  async findAll(@Param('userId') userId: string) {
+  async findAll(@Req() req: Request) {
+    const userId = (req as any).user?.id;
     return this.addressService.findAll(userId);
   }
 
   @Post()
   @ApiOperation({ summary: 'Adicionar novo endereço' })
-  async create(@Body() body: any) {
-    return this.addressService.create(body);
+  async create(@Body() body: any, @Req() req: Request) {
+    const userId = (req as any).user?.id;
+    return this.addressService.create({ ...body, userId });
   }
 
   @Patch('set-default')
   @ApiOperation({ summary: 'Definir endereço como padrão' })
-  async setDefault(@Body() body: { userId: string; addressId: string }) {
-    return this.addressService.setAsDefault(body.userId, body.addressId);
+  async setDefault(@Body() body: { userId: string; addressId: string }, @Req() req: Request) {
+    const tokenUserId = (req as any).user?.id;
+    return this.addressService.setAsDefault(tokenUserId || body.userId, body.addressId);
   }
 
   @Patch(':id')

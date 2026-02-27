@@ -7,6 +7,8 @@ import {
   RejectTechnicianDto,
   CreatePmocAppointmentsDto,
   UpdatePmocAppointmentDto,
+  CreateServiceTypeDto,
+  UpdateServiceTypeDto,
 } from '../common/dto/admin.dto';
 
 @ApiTags('👮 PAINEL ADMIN')
@@ -227,6 +229,35 @@ export class AdminController {
   @ApiOperation({ summary: 'Estornar pagamento (id = serviceId da linha)' })
   async refundPayment(@Param('id') id: string) {
     return this.adminService.refundPayment(id);
+  }
+
+  // ========== Tipos de Serviço (Tabela GetAR – Serviço Imediato) ==========
+
+  @Get('service-types')
+  @ApiOperation({ summary: 'Listar tipos de serviço (tabela GetAR). Query: includeInactive=false para só ativos' })
+  @ApiQuery({ name: 'includeInactive', required: false, description: 'true = todos, false = só ativos' })
+  async getServiceTypes(@Query('includeInactive') includeInactive?: string) {
+    return this.adminService.getServiceTypes(includeInactive !== 'false');
+  }
+
+  @Get('service-types/:id')
+  @ApiOperation({ summary: 'Detalhe de um tipo de serviço' })
+  async getServiceTypeById(@Param('id') id: string) {
+    return this.adminService.getServiceTypeById(id);
+  }
+
+  @Post('service-types')
+  @ApiOperation({ summary: 'Criar tipo de serviço (nome, valor base, tempo estimado)' })
+  @ApiBody({ type: CreateServiceTypeDto })
+  async createServiceType(@Body() body: CreateServiceTypeDto) {
+    return this.adminService.createServiceType(body);
+  }
+
+  @Patch('service-types/:id')
+  @ApiOperation({ summary: 'Editar tipo de serviço (nome, valor base, tempo, ativo)' })
+  @ApiBody({ type: UpdateServiceTypeDto })
+  async updateServiceType(@Param('id') id: string, @Body() body: UpdateServiceTypeDto) {
+    return this.adminService.updateServiceType(id, body);
   }
 
   @Patch('pmoc/appointments/:id')

@@ -1,8 +1,9 @@
-import { Controller, Get, Patch, Param, Body, Query, HttpException, HttpStatus, UseInterceptors, UploadedFiles } from '@nestjs/common';
+import { Controller, Get, Patch, Param, Body, Query, HttpException, HttpStatus, UseInterceptors, UploadedFiles, UseGuards } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { TechnicianService } from './technician.service';
 import { PrismaService } from '../prisma.service';
+import { JwtAuthGuard } from '../auth/jwt.guard';
 
 @ApiTags('👷 MOBILE - TÉCNICOS')
 @Controller('mobile/technicians')
@@ -159,6 +160,19 @@ export class TechnicianController {
         ? { lat: Number(lat), lng: Number(lng), radiusKm: Number(radiusKm) }
         : undefined;
     return this.technicianService.getAvailableServicesOnMap(technicianId, opts);
+  }
+
+  @Get(':id/public-profile')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Perfil público do técnico — avaliações, total de serviços, estrelas' })
+  async getPublicProfile(@Param('id') id: string) {
+    try {
+      return await this.technicianService.getPublicProfile(id);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Erro ao buscar perfil.';
+      throw new HttpException(message, HttpStatus.NOT_FOUND);
+    }
   }
 
   @Get('nearby')

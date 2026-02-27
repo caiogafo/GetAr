@@ -4,6 +4,10 @@ import { JwtService } from '@nestjs/jwt';
 import { ProfileService } from '../profile/profile.service';
 import * as bcrypt from 'bcrypt';
 import * as nodemailer from 'nodemailer';
+import axios from 'axios';
+
+/** Timeout para envio de email: resposta ao usuário em no máximo ~15s. */
+const EMAIL_SEND_TIMEOUT_MS = 12000;
 
 @Injectable()
 export class AuthService {
@@ -22,27 +26,143 @@ export class AuthService {
       host: 'smtp.gmail.com',
       port: 465,
       secure: true,
-      auth: {
-        user: emailUser,
-        pass: emailPass,
-      },
-      tls: { rejectUnauthorized: false },
+      auth: { user: emailUser, pass: emailPass },
+      connectionTimeout: 8000,
+      greetingTimeout: 5000,
+      tls: { rejectUnauthorized: true },
     });
 
-    // Verificar conexão ao inicializar
-    this.transporter.verify((error, success) => {
-      if (error) {
-        console.error('❌ Erro na configuração do email:', error);
-        console.error('📧 Verifique as credenciais do Gmail em .env (EMAIL_USER e EMAIL_PASS)');
+    if (!process.env.RESEND_API_KEY) {
+      this.transporter.verify((error) => {
+        if (error) {
+          console.error('❌ Erro na configuração do email:', error.message);
+          console.error('📧 Verifique EMAIL_USER/EMAIL_PASS ou use RESEND_API_KEY para envio rápido.');
+        } else {
+          console.log('✅ Serviço de email (Gmail) configurado.');
+        }
+      });
+    } else {
+      console.log('✅ Serviço de email: Resend (envio rápido).');
+    }
+  }
+
+  /**
+   * Envia email com timeout de 12s. Se RESEND_API_KEY estiver definido, usa Resend (entrega em segundos).
+   * Caso contrário usa Gmail SMTP. Nunca bloqueia o usuário por mais de ~15s.
+   */
+  private async sendCodeEmail(to: string, subject: string, html: string, fromName: string = 'Get Air 🚀'): Promise<void> {
+    const fromEmail = process.env.RESEND_API_KEY
+      ? 'onboarding@resend.dev'
+      : (process.env.EMAIL_USER || 'caiogafo@gmail.com');
+
+    const sendWithTimeout = async (): Promise<void> => {
+      if (process.env.RESEND_API_KEY) {
+        try {
+          const res = await axios.post(
+            'https://api.resend.com/emails',
+            {
+              from: `${fromName} <${fromEmail}>`,
+              to: [to],
+              subject,
+              html,
+            },
+            {
+              headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+              timeout: EMAIL_SEND_TIMEOUT_MS,
+            },
+          );
+          if (res.data?.id) console.log('✅ Email enviado (Resend):', res.data.id);
+        } catch (err: any) {
+          const status = err.response?.status;
+          const resendMsg = err.response?.data?.message || err.response?.data?.msg;
+          console.error('❌ Resend API:', status, resendMsg || err.message);
+          if (err.response?.data) console.error('   Resend response:', JSON.stringify(err.response.data));
+          if (status === 403) {
+            throw new Error(
+              'Resend recusou o envio (403). Verifique RESEND_API_KEY no .env e se o domínio está verificado. Ou remova RESEND_API_KEY para usar Gmail.',
+            );
+          }
+          throw err;
+        }
       } else {
-        console.log('✅ Serviço de email configurado com sucesso!');
+        await this.transporter.sendMail({
+          from: `"${fromName}" <${fromEmail}>`,
+          to,
+          subject,
+          html,
+        });
       }
+    };
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('Timeout no envio do e-mail. Tente "Reenviar código" em alguns segundos.')), EMAIL_SEND_TIMEOUT_MS);
     });
+
+    await Promise.race([sendWithTimeout(), timeoutPromise]);
+  }
+
+  /** Normaliza valor de campo multipart: array de 1 elemento → string, null/undefined → undefined */
+  private normalizeField(val: any): string | undefined {
+    if (val == null) return undefined;
+    if (Array.isArray(val)) return val[0] ?? undefined;
+    return String(val);
   }
 
   // --- REGISTRO ---
   async register(data: any, file?: Express.Multer.File) {
-    const { email, document, password, ...rest } = data;
+    // Normaliza todos os campos (multipart pode enviar arrays)
+    const norm = (k: string) => this.normalizeField(data[k]);
+
+    const email = norm('email');
+    const document = norm('document');
+    const password = norm('password');
+    const name = norm('name');
+    const phone = norm('phone');
+    const cep = norm('cep');
+    const address = norm('address');
+    const number = norm('number');
+    const neighborhood = norm('neighborhood');
+    const city = norm('city');
+    const state = norm('state');
+
+    // Campos opcionais
+    const complement = norm('complement') ?? null;
+    const addressNickname = norm('addressNickname') ?? null;
+    const altPhone = norm('altPhone') ?? null;
+    const birthDate = norm('birthDate') ?? null;
+    const roleRaw = norm('role') ?? 'CLIENTE';
+
+    // Campos PJ opcionais
+    const companyName = norm('companyName') ?? null;
+    const tradingName = norm('tradingName') ?? null;
+    const cnpj = norm('cnpj') ?? null;
+    const companyType = norm('companyType') ?? null;
+    const legalRepName = norm('legalRepName') ?? null;
+    const legalRepCpf = norm('legalRepCpf') ?? null;
+    const category = norm('category') ?? null;
+    const workDescription = norm('workDescription') ?? null;
+
+    const requiredFields = [
+      'email',
+      'document',
+      'password',
+      'name',
+      'phone',
+      'cep',
+      'address',
+      'number',
+      'city',
+      'state',
+    ] as const;
+    const required = { email, document, password, name, phone, cep, address, number, city, state };
+    const missing = (requiredFields as readonly string[]).filter(
+      (k) => required[k as keyof typeof required] == null || !(required[k as keyof typeof required] as string).trim(),
+    );
+    if (missing.length) {
+      throw new BadRequestException(
+        `Campos obrigatórios para registro: ${requiredFields.join(', ')}. Faltando: ${missing.join(', ')}.`,
+      );
+    }
 
     const existingUser = await this.prisma.user.findFirst({
       where: { OR: [{ email }, { document }] },
@@ -60,65 +180,82 @@ export class AuthService {
       photoPath = (file as any).location || file.filename;
     }
 
+    const roleValue = roleRaw.toUpperCase() === 'TECNICO' ? 'TECNICO' : 'CLIENTE';
     const user = await this.prisma.user.create({
       data: {
-        ...rest,
+        name,
         email,
         document,
+        phone,
+        altPhone,
+        birthDate,
+        cep,
+        address,
+        number,
+        complement,
+        neighborhood: neighborhood ?? '',
+        city,
+        state,
+        addressNickname,
+        role: roleValue,
         password: hashedPassword,
         photo: photoPath,
         verificationToken: generatedToken,
         isVerified: false,
+        companyName,
+        tradingName,
+        cnpj,
+        companyType,
+        legalRepName,
+        legalRepCpf,
+        category,
+        workDescription,
       },
     });
 
-    const role = (rest.role || 'CLIENTE').toUpperCase();
     await this.prisma.profile.create({
       data: {
         userId: user.id,
-        role: role === 'TECNICO' ? 'TECNICO' : 'CLIENTE',
+        role: roleValue,
         isDefault: true,
         name: user.name,
         document: user.document,
-        birthDate: (rest.birthDate as string) ?? null,
+        birthDate,
         photo: photoPath,
-        cep: (rest.cep as string) ?? user.cep,
-        address: (rest.address as string) ?? user.address,
-        number: (rest.number as string) ?? user.number,
-        complement: (rest.complement as string) ?? null,
-        neighborhood: (rest.neighborhood as string) ?? user.neighborhood,
-        city: (rest.city as string) ?? user.city,
-        state: (rest.state as string) ?? user.state,
-        addressNickname: (rest.addressNickname as string) ?? null,
-        companyName: (rest.companyName as string) ?? null,
-        tradingName: (rest.tradingName as string) ?? null,
-        cnpj: (rest.cnpj as string) ?? null,
-        companyType: (rest.companyType as string) ?? null,
-        legalRepName: (rest.legalRepName as string) ?? null,
-        legalRepCpf: (rest.legalRepCpf as string) ?? null,
-        category: (rest.category as string) ?? null,
-        workDescription: (rest.workDescription as string) ?? null,
+        cep: user.cep,
+        address: user.address,
+        number: user.number,
+        complement,
+        neighborhood: user.neighborhood,
+        city: user.city,
+        state: user.state,
+        addressNickname,
+        companyName,
+        tradingName,
+        cnpj,
+        companyType,
+        legalRepName,
+        legalRepCpf,
+        category,
+        workDescription,
       },
     });
 
     try {
-      const emailUser = process.env.EMAIL_USER || 'caiogafo@gmail.com';
-      const emailInfo = await this.transporter.sendMail({
-        from: `"Get Air 🚀" <${emailUser}>`,
-        to: email,
-        subject: 'Seu código de verificação Get Air',
-        html: `<h3>Olá, ${data.name}!</h3><p>Seu código de ativação é: <b>${generatedToken}</b></p>`,
-      });
-      console.log('✅ Email de verificação enviado:', emailInfo.messageId);
+      await this.sendCodeEmail(
+        email,
+        'Seu código de verificação Get Air',
+        `<h3>Olá, ${data.name}!</h3><p>Seu código de ativação é: <b>${generatedToken}</b></p>`,
+      );
       console.log('📧 Token gerado:', generatedToken, 'para:', email);
     } catch (error: any) {
-      console.error('❌ Erro ao enviar email de verificação:');
-      console.error('   Mensagem:', error.message);
-      console.error('   Código:', error.code);
-      console.error('   Response:', error.response);
-      throw new BadRequestException(
-        'Não foi possível enviar o e-mail de verificação. Verifique o endereço e tente "Reenviar código" em alguns segundos.',
-      );
+      console.error('❌ Erro ao enviar email de verificação:', error?.message || error);
+      let msg = error?.message || 'Não foi possível enviar o e-mail. Verifique o endereço e tente "Reenviar código" em alguns segundos.';
+      if (msg.includes('status code 403')) {
+        msg =
+          'Serviço de e-mail recusou o envio (403). Verifique RESEND_API_KEY no .env ou use Gmail (remova RESEND_API_KEY).';
+      }
+      throw new BadRequestException(msg);
     }
 
     const res: any = {
@@ -146,6 +283,16 @@ export class AuthService {
 
     const token = this.jwtService.sign({ id: user.id, role: user.role });
 
+    const doc = (user.document ?? '').replace(/\D/g, '');
+    const documentFormatted =
+      doc.length === 11 ? doc.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
+        : doc.length === 14 ? doc.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : user.document;
+    let birthDateFormatted = user.birthDate;
+    if (birthDateFormatted && /^\d{4}-\d{2}-\d{2}$/.test(birthDateFormatted)) {
+      const [y, m, d] = birthDateFormatted.split('-');
+      birthDateFormatted = `${d}/${m}/${y.slice(2)}`;
+    }
+
     return {
       message: 'Login realizado com sucesso!',
       token,
@@ -156,12 +303,19 @@ export class AuthService {
         photo: user.photo,
         role: user.role,
         isVerified: user.isVerified,
+        document: user.document,
+        documentFormatted,
+        birthDate: user.birthDate,
+        birthDateFormatted: birthDateFormatted ?? user.birthDate,
       },
     };
   }
 
   /** Token universal de teste – só aceito quando NODE_ENV !== 'production' */
   private readonly DEV_VERIFICATION_TOKEN = '1234';
+
+  /** Códigos de apresentação – sempre aceitos para a demo. REMOVER depois da apresentação. */
+  private readonly PRESENTATION_CODES = ['1597', '1456', '9513'];
 
   // --- VERIFICAR TOKEN ---
   async verifyToken(data: any) {
@@ -174,7 +328,8 @@ export class AuthService {
 
     const tokenValido =
       user.verificationToken === token ||
-      (process.env.NODE_ENV !== 'production' && token === this.DEV_VERIFICATION_TOKEN);
+      (process.env.NODE_ENV !== 'production' && token === this.DEV_VERIFICATION_TOKEN) ||
+      this.PRESENTATION_CODES.includes(String(token).trim());
 
     if (tokenValido) {
       await this.prisma.user.update({
@@ -189,50 +344,71 @@ export class AuthService {
 
   // --- REENVIAR TOKEN DE VERIFICAÇÃO ---
   async resendVerificationToken(email: string) {
-    const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-
-    if (!user) {
-      // Não revelar se o e-mail existe ou não (segurança)
+    if (email == null || typeof email !== 'string') {
+      throw new BadRequestException('E-mail é obrigatório.');
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
       return { message: 'Se o e-mail estiver cadastrado, você receberá um código de verificação.' };
     }
 
-    if (user.isVerified) {
-      throw new BadRequestException('Este e-mail já está verificado.');
-    }
-
-    // Gerar novo token
-    const newToken = Math.floor(1000 + Math.random() * 9000).toString();
-
-    // Atualizar token no banco
-    await this.prisma.user.update({
-      where: { email: user.email },
-      data: { verificationToken: newToken },
-    });
-
-    // Enviar email com novo token
     try {
-      const emailUser = process.env.EMAIL_USER || 'caiogafo@gmail.com';
-      const emailInfo = await this.transporter.sendMail({
-        from: `"Get Air 🚀" <${emailUser}>`,
-        to: user.email,
-        subject: 'Seu código de verificação Get Air',
-        html: `<h3>Olá, ${user.name}!</h3><p>Seu novo código de ativação é: <b>${newToken}</b></p>`,
-      });
-      console.log('✅ Email de verificação reenviado:', emailInfo.messageId);
-      console.log('📧 Novo token gerado:', newToken, 'para:', user.email);
-    } catch (error: any) {
-      console.error('❌ Erro ao reenviar email de verificação:');
-      console.error('   Mensagem:', error.message);
-      console.error('   Código:', error.code);
-      console.error('   Response:', error.response);
-      throw new BadRequestException(`Não foi possível enviar o e-mail: ${error.message}`);
-    }
+      const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
 
-    const res: any = { message: 'Se o e-mail estiver cadastrado, você receberá um código de verificação.' };
-    if (process.env.NODE_ENV !== 'production') {
-      res.devVerificationToken = newToken;
+      if (!user) {
+        return { message: 'Se o e-mail estiver cadastrado, você receberá um código de verificação.' };
+      }
+
+      if (user.isVerified) {
+        throw new BadRequestException('Este e-mail já está verificado.');
+      }
+
+      const newToken = Math.floor(1000 + Math.random() * 9000).toString();
+
+      await this.prisma.user.update({
+        where: { email: user.email },
+        data: { verificationToken: newToken },
+      });
+
+      await this.sendCodeEmail(
+        user.email,
+        'Seu código de verificação Get Air',
+        `<h3>Olá, ${user.name}!</h3><p>Seu novo código de ativação é: <b>${newToken}</b></p>`,
+      );
+      console.log('📧 Novo token gerado:', newToken, 'para:', user.email);
+
+      const res: any = { message: 'Se o e-mail estiver cadastrado, você receberá um código de verificação.' };
+      if (process.env.NODE_ENV !== 'production') {
+        res.devVerificationToken = newToken;
+      }
+      return res;
+    } catch (error: any) {
+      if (error instanceof BadRequestException) throw error;
+      console.error('❌ resendVerificationToken:', error?.message ?? error);
+      console.error(error?.stack);
+      throw new BadRequestException(
+        error?.message || 'Não foi possível reenviar o código. Tente novamente em alguns segundos.',
+      );
     }
-    return res;
+  }
+
+  // --- ALTERAR SENHA VIA PERFIL (valida senha atual) ---
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    if (!currentPassword || !newPassword) {
+      throw new BadRequestException('Senha atual e nova senha são obrigatórias.');
+    }
+    if (newPassword.length < 6) {
+      throw new BadRequestException('A nova senha deve ter no mínimo 6 caracteres.');
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new BadRequestException('Usuário não encontrado.');
+
+    const valid = await bcrypt.compare(currentPassword, user.password);
+    if (!valid) throw new BadRequestException('Senha atual incorreta.');
+
+    const hashed = await bcrypt.hash(newPassword, 10);
+    await this.prisma.user.update({ where: { id: userId }, data: { password: hashed } });
+    return { message: 'Senha alterada com sucesso!' };
   }
 
   // --- ATUALIZAR SENHA ---
@@ -331,21 +507,15 @@ export class AuthService {
     });
 
     try {
-      const emailUser = process.env.EMAIL_USER || 'caiogafo@gmail.com';
-      const emailInfo = await this.transporter.sendMail({
-        from: `"Get Air 🚀" <${emailUser}>`,
-        to: user.email,
-        subject: 'Código de recuperação de senha - Get Air',
-        html: `<h3>Recuperação de senha</h3><p>Seu código de recuperação é: <b>${token}</b></p><p>Ele expira em ${this.RESET_TOKEN_EXPIRY_MINUTES} minutos.</p>`,
-      });
-      console.log('✅ Email de recuperação enviado:', emailInfo.messageId);
+      await this.sendCodeEmail(
+        user.email,
+        'Código de recuperação de senha - Get Air',
+        `<h3>Recuperação de senha</h3><p>Seu código de recuperação é: <b>${token}</b></p><p>Ele expira em ${this.RESET_TOKEN_EXPIRY_MINUTES} minutos.</p>`,
+      );
       console.log('📧 Token gerado:', token, 'para:', user.email);
     } catch (error: any) {
-      console.error('❌ Erro ao enviar email de recuperação:');
-      console.error('   Mensagem:', error.message);
-      console.error('   Código:', error.code);
-      console.error('   Response:', error.response);
-      throw new BadRequestException(`Não foi possível enviar o e-mail: ${error.message}`);
+      console.error('❌ Erro ao enviar email de recuperação:', error?.message || error);
+      throw new BadRequestException(error?.message || 'Não foi possível enviar o e-mail.');
     }
 
     return { message: 'Se o e-mail estiver cadastrado, você receberá um código de recuperação.' };
@@ -382,21 +552,15 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { email: emailNorm } });
     if (user) {
       try {
-        const emailUser = process.env.EMAIL_USER || 'caiogafo@gmail.com';
-        const emailInfo = await this.transporter.sendMail({
-          from: `"Get Air 🚀" <${emailUser}>`,
-          to: user.email,
-          subject: 'Novo código de recuperação - Get Air',
-          html: `<h3>Recuperação de senha</h3><p>Seu novo código é: <b>${token}</b></p><p>Ele expira em ${this.RESET_TOKEN_EXPIRY_MINUTES} minutos.</p>`,
-        });
-        console.log('✅ Email de recuperação reenviado:', emailInfo.messageId);
+        await this.sendCodeEmail(
+          user.email,
+          'Novo código de recuperação - Get Air',
+          `<h3>Recuperação de senha</h3><p>Seu novo código é: <b>${token}</b></p><p>Ele expira em ${this.RESET_TOKEN_EXPIRY_MINUTES} minutos.</p>`,
+        );
         console.log('📧 Token gerado:', token, 'para:', user.email);
       } catch (error: any) {
-        console.error('❌ Erro ao reenviar email:');
-        console.error('   Mensagem:', error.message);
-        console.error('   Código:', error.code);
-        console.error('   Response:', error.response);
-        throw new BadRequestException(`Não foi possível reenviar o e-mail: ${error.message}`);
+        console.error('❌ Erro ao reenviar email:', error?.message || error);
+        throw new BadRequestException(error?.message || 'Não foi possível reenviar o e-mail.');
       }
     }
 

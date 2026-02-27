@@ -42,9 +42,15 @@ export class PmocController {
   }
 
   @Post('offer')
-  @ApiOperation({ summary: 'Técnico envia proposta para PMOC' })
+  @ApiOperation({ summary: 'Técnico envia proposta para PMOC (legado — use /:id/offer)' })
   async makeOffer(@Body() body: any) {
     return this.pmocService.makeOffer(body);
+  }
+
+  @Post(':id/offer')
+  @ApiOperation({ summary: 'Técnico envia proposta para PMOC (pmocId via path)' })
+  async makeOfferById(@Param('id') id: string, @Body() body: any) {
+    return this.pmocService.makeOfferById(id, body);
   }
 
   @Get(':id/offers')

@@ -217,9 +217,6 @@ export class ServiceRequestService {
         flow: 'on_demand',
         status: 'Disponível',
         technicianId: null,
-        client: useTechCoords
-          ? { latitude: { not: null }, longitude: { not: null } }
-          : undefined,
       },
       include: {
         client: {
@@ -255,6 +252,7 @@ export class ServiceRequestService {
         : null;
       const displacementValue = distKm != null ? Math.max(minFee, distKm * pricePerKm) : minFee;
       const totalEstimated = (req.baseValue ?? 0) + displacementValue;
+      // Serviços sem coordenadas sempre aparecem (inRadius = true)
       const inRadius = distKm != null && radiusKm > 0 ? distKm <= radiusKm : true;
       return {
         ...req,
@@ -1047,7 +1045,10 @@ export class ServiceRequestService {
       .filter(Boolean)
       .join(', ');
 
+    const receiptAvailable = service.status === 'Concluído' && service.finishedAt != null;
+
     return {
+      receiptAvailable,
       serviceNumber: service.id,
       serviceNumberFormatted: service.invoiceNumber ?? service.id.slice(0, 11).padStart(11, '0'),
       type: service.type,
@@ -1159,6 +1160,11 @@ export class ServiceRequestService {
       if (data?.additionalServiceDescription != null) {
         updateData.additionalServiceDescription = data.additionalServiceDescription;
       }
+
+      // Gerar número do recibo/nota ao finalizar (para a tela de recibo ficar disponível no app)
+      const now = new Date();
+      const dateStr = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
+      updateData.invoiceNumber = `REC-${dateStr}-${id.slice(0, 8).toUpperCase()}`;
 
       // Atualizar serviço
       const updatedService = await this.prisma.serviceRequest.update({

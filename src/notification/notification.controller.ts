@@ -1,6 +1,8 @@
-import { Controller, Get, Patch, Param, Body, Query, HttpException, HttpStatus } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Controller, Get, Patch, Param, Body, Query, HttpException, HttpStatus, UseGuards, Req } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { NotificationService } from './notification.service';
+import { JwtAuthGuard } from '../auth/jwt.guard';
+import { Request } from 'express';
 
 @ApiTags('📱 MOBILE - NOTIFICAÇÕES')
 @Controller('mobile/notifications')
@@ -35,5 +37,18 @@ export class NotificationController {
   async markAllAsRead(@Body() body: { userId: string }) {
     if (!body.userId) throw new HttpException('userId é obrigatório.', HttpStatus.BAD_REQUEST);
     return this.notificationService.markAllAsRead(body.userId);
+  }
+
+  @Patch('device-token')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Registrar/atualizar device token FCM para push notifications' })
+  async updateDeviceToken(
+    @Body() body: { deviceToken: string },
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user?.id;
+    if (!body.deviceToken) throw new HttpException('deviceToken é obrigatório.', HttpStatus.BAD_REQUEST);
+    return this.notificationService.updateDeviceToken(userId, body.deviceToken);
   }
 }

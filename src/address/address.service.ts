@@ -28,7 +28,16 @@ export class AddressService {
 
   // 2. Adicionar novo endereço
   async create(data: any) {
-    const { userId, title, cep, street, number, complement, neighborhood, city, state, isDefault } = data;
+    // O app Android envia "address"; o banco usa "street" — aceita ambos
+    const street: string | undefined = data.street || data.address;
+    const { userId, title, cep, number, complement, neighborhood, city, state, isDefault, latitude, longitude } = data;
+
+    if (!street) throw new BadRequestException('O campo address (logradouro) é obrigatório.');
+    if (!userId) throw new BadRequestException('userId é obrigatório.');
+    if (!cep) throw new BadRequestException('cep é obrigatório.');
+    if (!number) throw new BadRequestException('number é obrigatório.');
+    if (!city) throw new BadRequestException('city é obrigatório.');
+    if (!state) throw new BadRequestException('state é obrigatório.');
 
     try {
       // Se marcou como principal, desmarca os outros antes
@@ -46,16 +55,22 @@ export class AddressService {
           cep,
           street,
           number,
-          complement,
-          neighborhood,
+          complement: complement ?? null,
+          neighborhood: neighborhood ?? '',
           city,
           state,
           isDefault: isDefault || false,
+          latitude: latitude ?? null,
+          longitude: longitude ?? null,
         },
       });
 
       return { message: 'Endereço salvo!', address };
     } catch (error) {
+      console.error('Erro ao salvar endereço:', error);
+      if (error?.code === 'P2003') {
+        throw new BadRequestException('Usuário não encontrado. Faça login novamente.');
+      }
       throw new InternalServerErrorException('Erro ao salvar endereço.');
     }
   }

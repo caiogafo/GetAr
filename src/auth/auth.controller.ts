@@ -1,7 +1,7 @@
-import { Controller, Post, Body, Patch, Get, Param, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Post, Body, Patch, Get, Param, UseInterceptors, UploadedFile, BadRequestException, UseGuards, Req } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthService } from './auth.service';
-import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import {
   LoginDto,
   VerifyTokenDto,
@@ -11,6 +11,8 @@ import {
   UpdatePasswordDto,
   UpdateProfileDto,
 } from '../common/dto/auth.dto';
+import { JwtAuthGuard } from './jwt.guard';
+import { Request } from 'express';
 
 @ApiTags('📱 MOBILE - AUTH')
 @Controller('mobile')
@@ -19,9 +21,9 @@ export class AuthController {
 
   @Post('register')
   @ApiOperation({ summary: 'Registrar novo usuário' })
-  @ApiConsumes('multipart/form-data')
+  @ApiConsumes('application/json', 'multipart/form-data')
   @UseInterceptors(FileInterceptor('photo'))
-  async register(@Body() body: any, @UploadedFile() file: Express.Multer.File) {
+  async register(@Body() body: any, @UploadedFile() file?: Express.Multer.File) {
     return this.authService.register(body, file);
   }
 
@@ -43,7 +45,11 @@ export class AuthController {
   @ApiOperation({ summary: 'Reenviar código de verificação (gera novo token)' })
   @ApiBody({ type: ForgotPasswordDto })
   async resendVerificationToken(@Body() body: ForgotPasswordDto) {
-    return this.authService.resendVerificationToken(body.email);
+    const email = body?.email;
+    if (email == null || (typeof email === 'string' && !email.trim())) {
+      throw new BadRequestException('E-mail é obrigatório.');
+    }
+    return this.authService.resendVerificationToken(email);
   }
 
   @Post('forgot-password')
@@ -79,6 +85,28 @@ export class AuthController {
   @ApiBody({ type: UpdatePasswordDto })
   async updatePassword(@Body() body: UpdatePasswordDto) {
     return this.authService.updatePassword(body);
+  }
+
+  @Patch('change-password')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Alterar senha via perfil (requer senha atual)' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['currentPassword', 'newPassword'],
+      properties: {
+        currentPassword: { type: 'string', example: 'senhaAtual123' },
+        newPassword: { type: 'string', example: 'novaSenha456' },
+      },
+    },
+  })
+  async changePassword(
+    @Body() body: { currentPassword: string; newPassword: string },
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user?.id;
+    return this.authService.changePassword(userId, body.currentPassword, body.newPassword);
   }
 
   @Get('profile/:id')

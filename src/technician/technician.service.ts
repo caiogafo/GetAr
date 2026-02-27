@@ -561,6 +561,70 @@ export class TechnicianService {
     return R * c;
   }
 
+  async getPublicProfile(technicianId: string) {
+    const tech = await this.prisma.user.findUnique({
+      where: { id: technicianId },
+      select: {
+        id: true,
+        name: true,
+        photo: true,
+        stars: true,
+        createdAt: true,
+        technicianServices: {
+          where: { status: 'Concluído' },
+          select: {
+            id: true,
+            rating: {
+              select: {
+                stars: true,
+                comment: true,
+                clientId: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!tech) throw new Error('Técnico não encontrado.');
+
+    const completedServices = tech.technicianServices;
+    const totalServices = completedServices.length;
+    const reviews = completedServices
+      .filter((s) => s.rating != null)
+      .map((s) => s.rating!);
+
+    const totalReviews = reviews.length;
+    const fiveStarServices = reviews.filter((r) => r.stars === 5).length;
+
+    // Busca nome e foto dos clientes que avaliaram
+    const clientIds = [...new Set(reviews.map((r) => r.clientId))];
+    const clients = await this.prisma.user.findMany({
+      where: { id: { in: clientIds } },
+      select: { id: true, name: true, photo: true },
+    });
+    const clientMap = Object.fromEntries(clients.map((c) => [c.id, c]));
+
+    const reviewList = reviews.map((r) => ({
+      clientName: clientMap[r.clientId]?.name ?? 'Cliente',
+      clientPhotoUrl: clientMap[r.clientId]?.photo ?? null,
+      stars: r.stars,
+      comment: r.comment ?? null,
+    }));
+
+    return {
+      id: tech.id,
+      name: tech.name,
+      photoUrl: tech.photo ?? null,
+      rating: tech.stars ?? 5.0,
+      totalReviews,
+      totalServices,
+      fiveStarServices,
+      memberSince: tech.createdAt.toISOString().split('T')[0],
+      reviews: reviewList,
+    };
+  }
+
   async getNearbyTechs() {
     try {
       // Busca usuários que são TECNICO e possuem coordenadas cadastradas

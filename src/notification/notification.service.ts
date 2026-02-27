@@ -58,4 +58,13 @@ export class NotificationService {
     });
     return { message: 'Todas as notificações foram marcadas como lidas.' };
   }
+
+  /** Salva/atualiza o device token FCM do usuário para push notifications. */
+  async updateDeviceToken(userId: string, deviceToken: string) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { deviceToken },
+    });
+    return { message: 'Device token atualizado.' };
+  }
 }

@@ -960,4 +960,55 @@ export class AdminService {
     }
     return { csv: lines.join('\r\n'), filename: `financeiro_${new Date().toISOString().slice(0, 10)}.csv` };
   }
+
+  // ========== Tipos de Serviço (Tabela GetAR – web gerencial) ==========
+
+  /** Lista todos os tipos de serviço (para o painel e para o app). */
+  async getServiceTypes(includeInactive = true) {
+    return this.prisma.serviceType.findMany({
+      where: includeInactive ? undefined : { isActive: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  /** Detalhe de um tipo de serviço. */
+  async getServiceTypeById(id: string) {
+    const st = await this.prisma.serviceType.findUnique({ where: { id } });
+    if (!st) throw new NotFoundException('Tipo de serviço não encontrado.');
+    return st;
+  }
+
+  /** Criar tipo de serviço (valor base, tempo estimado). */
+  async createServiceType(data: { name: string; basePrice: number; estimatedMinutes?: number }) {
+    if (!data.name?.trim()) throw new BadRequestException('Nome é obrigatório.');
+    if (data.basePrice == null || data.basePrice < 0) throw new BadRequestException('Valor base deve ser >= 0.');
+    return this.prisma.serviceType.create({
+      data: {
+        name: data.name.trim(),
+        basePrice: Number(data.basePrice),
+        estimatedMinutes: data.estimatedMinutes != null ? Number(data.estimatedMinutes) : null,
+        isActive: true,
+      },
+    });
+  }
+
+  /** Atualizar tipo de serviço (nome, valor base, tempo, ativo). */
+  async updateServiceType(
+    id: string,
+    data: { name?: string; basePrice?: number; estimatedMinutes?: number; isActive?: boolean },
+  ) {
+    await this.getServiceTypeById(id);
+    const payload: any = {};
+    if (data.name !== undefined) payload.name = data.name.trim();
+    if (data.basePrice !== undefined) {
+      if (data.basePrice < 0) throw new BadRequestException('Valor base deve ser >= 0.');
+      payload.basePrice = Number(data.basePrice);
+    }
+    if (data.estimatedMinutes !== undefined) payload.estimatedMinutes = data.estimatedMinutes == null ? null : Number(data.estimatedMinutes);
+    if (data.isActive !== undefined) payload.isActive = !!data.isActive;
+    return this.prisma.serviceType.update({
+      where: { id },
+      data: payload,
+    });
+  }
 }

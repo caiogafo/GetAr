@@ -12,13 +12,14 @@ import { SubscriptionModule } from './subscription/subscription.module';
 import { SupportModule } from './support/support.module';
 import { TechnicianModule } from './technician/technician.module';
 import { AdminModule } from './admin/admin.module';
-import { ProfileModule } from './profile/profile.module';
+import { UploadModule } from './upload/upload.module';
+import { ChatModule } from './chat/chat.module';
+import { CardModule } from './card/card.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot(),
     AuthModule,
-    ProfileModule,
     AddressModule,
     NotificationModule,
     ServiceRequestModule,
@@ -29,6 +30,9 @@ import { ProfileModule } from './profile/profile.module';
     SupportModule,
     TechnicianModule,
     AdminModule,
+    UploadModule,
+    ChatModule,
+    CardModule,
   ],
   controllers: [],
   providers: [],

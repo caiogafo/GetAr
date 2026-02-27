@@ -125,3 +125,30 @@ export class UpdatePmocAppointmentDto {
   @ApiPropertyOptional({ example: 5 })
   rating?: number;
 }
+
+// ========== Tipos de Serviço (Tabela GetAR – Serviço Imediato) ==========
+
+export class CreateServiceTypeDto {
+  @ApiProperty({ example: 'Higienização Simples' })
+  name: string;
+
+  @ApiProperty({ example: 150, description: 'Valor base em R$' })
+  basePrice: number;
+
+  @ApiPropertyOptional({ example: 60, description: 'Tempo estimado em minutos' })
+  estimatedMinutes?: number;
+}
+
+export class UpdateServiceTypeDto {
+  @ApiPropertyOptional({ example: 'Higienização Simples' })
+  name?: string;
+
+  @ApiPropertyOptional({ example: 150, description: 'Valor base em R$' })
+  basePrice?: number;
+
+  @ApiPropertyOptional({ example: 60, description: 'Tempo estimado em minutos' })
+  estimatedMinutes?: number;
+
+  @ApiPropertyOptional({ example: true, description: 'Ativo = aparece no app' })
+  isActive?: boolean;
+}

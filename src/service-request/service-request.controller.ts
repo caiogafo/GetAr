@@ -1,6 +1,8 @@
-import { Controller, Get, Post, Body, Patch, Param, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Query, UseGuards, Req } from '@nestjs/common';
 import { ServiceRequestService } from './service-request.service';
-import { ApiTags, ApiOperation, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt.guard';
+import { Request } from 'express';
 
 @ApiTags('📱 MOBILE - SERVIÇOS')
 @Controller('mobile/services')
@@ -17,16 +19,19 @@ export class ServiceRequestController {
   }
 
   @Get('available')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: 'Pedidos On Demand disponíveis para o técnico',
     description: 'Lista solicitações com status "Disponível", com valor estimado (base + deslocamento) para o técnico. Opcional: lat, lng, radiusKm.',
   })
   async findAvailable(
-    @Query('technicianId') technicianId: string,
+    @Req() req: Request,
     @Query('lat') lat?: string,
     @Query('lng') lng?: string,
     @Query('radiusKm') radiusKm?: string,
   ) {
+    const technicianId = (req as any).user?.id;
     const opts: any = { technicianId };
     if (lat != null) opts.lat = Number(lat);
     if (lng != null) opts.lng = Number(lng);
@@ -35,6 +40,8 @@ export class ServiceRequestController {
   }
 
   @Post('request')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: 'Criar novo pedido de serviço',
     description: 'Suporta fluxo On Demand (flow: "on_demand", clientId + serviceTypeId) ou Agendamento (clientId + type, orçamentos).',
@@ -59,26 +66,33 @@ export class ServiceRequestController {
       },
     },
   })
-  async create(@Body() body: any) {
-    return this.serviceRequestService.create(body);
+  async create(@Body() body: any, @Req() req: Request) {
+    const clientId = (req as any).user?.id;
+    return this.serviceRequestService.create({ ...body, clientId });
   }
 
   @Patch('request/:id/accept')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: 'Técnico aceita pedido On Demand',
     description: 'Aceita uma solicitação com status "Disponível". Calcula deslocamento e notifica o cliente.',
   })
   async acceptRequest(
     @Param('id') id: string,
-    @Body() body: { technicianId: string },
+    @Req() req: Request,
   ) {
-    return this.serviceRequestService.acceptRequest(id, body.technicianId);
+    const technicianId = (req as any).user?.id;
+    return this.serviceRequestService.acceptRequest(id, technicianId);
   }
 
   @Get('technician/:technicianId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Listar pedidos aceitos pelo técnico (meus atendimentos)' })
-  async findAllByTechnician(@Param('technicianId') technicianId: string) {
-    return this.serviceRequestService.findAllByTechnician(technicianId);
+  async findAllByTechnician(@Param('technicianId') technicianId: string, @Req() req: Request) {
+    const tokenId = (req as any).user?.id;
+    return this.serviceRequestService.findAllByTechnician(tokenId || technicianId);
   }
 
   @Get()
@@ -89,8 +103,7 @@ export class ServiceRequestController {
 
   @Get('average-price')
   @ApiOperation({
-    summary:
-      'Média de preço do tipo de serviço na região (hint "R$ 125,00" na tela de orçamento do técnico)',
+    summary: 'Média de preço do tipo de serviço na região (alias: use /price-average)',
   })
   async getAveragePrice(
     @Query('type') type: string,
@@ -111,6 +124,32 @@ export class ServiceRequestController {
     }
     if (limit) opts.limit = parseInt(limit, 10);
     return this.serviceRequestService.getAveragePrice(opts);
+  }
+
+  @Get('price-average')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Média de preço por região (Android). Params: type, lat, lng, radiusKm',
+  })
+  async getPriceAverage(
+    @Query('type') type: string,
+    @Query('lat') lat?: string,
+    @Query('lng') lng?: string,
+    @Query('radiusKm') radiusKm?: string,
+  ) {
+    const opts: any = { type };
+    if (lat != null && lng != null) {
+      opts.lat = Number(lat);
+      opts.lng = Number(lng);
+      opts.radiusKm = radiusKm != null ? Number(radiusKm) : 30;
+    }
+    const result = await this.serviceRequestService.getAveragePrice(opts);
+    return {
+      average: result.averagePrice ?? 0,
+      sampleSize: result.count,
+      serviceType: type,
+    };
   }
 
   @Get(':id/receipt')
@@ -137,12 +176,16 @@ export class ServiceRequestController {
   }
 
   @Post(':serviceId/offer')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Técnico envia orçamento (bid) para o serviço' })
   async createOffer(
     @Param('serviceId') serviceId: string,
     @Body() body: { technicianId: string; value: number; comment?: string },
+    @Req() req: Request,
   ) {
-    return this.serviceRequestService.createOffer(serviceId, body);
+    const technicianId = (req as any).user?.id;
+    return this.serviceRequestService.createOffer(serviceId, { ...body, technicianId });
   }
 
   @Patch('accept/:offerId')
@@ -152,12 +195,15 @@ export class ServiceRequestController {
   }
 
   @Patch('offers/:offerId/cancel')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Técnico cancela/retira o orçamento (antes do cliente aceitar)' })
   async cancelOffer(
     @Param('offerId') offerId: string,
-    @Body() body: { technicianId: string },
+    @Req() req: Request,
   ) {
-    return this.serviceRequestService.cancelOffer(offerId, body.technicianId);
+    const technicianId = (req as any).user?.id;
+    return this.serviceRequestService.cancelOffer(offerId, technicianId);
   }
 
   @Patch('cancel/:id')
@@ -172,6 +218,8 @@ export class ServiceRequestController {
   }
 
   @Patch('arrive/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: 'Confirmar chegada do técnico',
     description:
@@ -179,18 +227,16 @@ export class ServiceRequestController {
   })
   async confirmArrival(
     @Param('id') id: string,
-    @Body()
-    body: {
-      biometricValidated: boolean;
-      latitude?: number;
-      longitude?: number;
-      technicianId: string;
-    },
+    @Body() body: { biometricValidated: boolean; latitude?: number; longitude?: number; technicianId?: string },
+    @Req() req: Request,
   ) {
-    return this.serviceRequestService.confirmArrival(id, body);
+    const technicianId = (req as any).user?.id;
+    return this.serviceRequestService.confirmArrival(id, { ...body, technicianId });
   }
 
   @Patch(':id/confirm-arrival')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({
     summary: 'Cliente confirma chegada do técnico',
     description:
@@ -198,33 +244,28 @@ export class ServiceRequestController {
   })
   async confirmArrivalClient(
     @Param('id') id: string,
-    @Body()
-    body: {
-      biometricValidated: boolean;
-      latitude?: number;
-      longitude?: number;
-      clientId: string;
-    },
+    @Body() body: { biometricValidated: boolean; latitude?: number; longitude?: number; clientId?: string },
+    @Req() req: Request,
   ) {
-    return this.serviceRequestService.confirmArrivalClient(id, body);
+    const clientId = (req as any).user?.id;
+    return this.serviceRequestService.confirmArrivalClient(id, { ...body, clientId });
   }
 
   @Patch('complete/:id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({
-    summary: 'Finalizar serviço. Body opcional: finalAmount, additionalServiceDescription, technicianId',
+    summary: 'Finalizar serviço. Body opcional: finalAmount, additionalServiceDescription',
     description:
-      'Finaliza um serviço em andamento. Se finalAmount não for fornecido, usa o valor do orçamento aceito. Valida que o serviço está "Em Andamento" e que o técnico é o responsável (se technicianId fornecido).',
+      'Finaliza um serviço em andamento. Se finalAmount não for fornecido, usa o valor do orçamento aceito. Valida que o serviço está "Em Andamento" e que o técnico é o responsável.',
   })
   async complete(
     @Param('id') id: string,
-    @Body()
-    body?: {
-      finalAmount?: number;
-      additionalServiceDescription?: string;
-      technicianId?: string;
-    },
+    @Body() body: { finalAmount?: number; additionalServiceDescription?: string; technicianId?: string },
+    @Req() req: Request,
   ) {
-    return this.serviceRequestService.complete(id, body);
+    const technicianId = (req as any).user?.id;
+    return this.serviceRequestService.complete(id, { ...body, technicianId });
   }
 
   @Post('rate')

@@ -88,6 +88,9 @@ model User {
   deviceToken       String?
   notifications     Notification[]
   profiles          Profile[]
+  chatRoomsAsClient     ChatRoom[] @relation("ChatClient")
+  chatRoomsAsTechnician ChatRoom[] @relation("ChatTechnician")
+  chatMessages          ChatMessage[] @relation("ChatSender")
 }
 
 // Perfil de uso no app: mesma pessoa pode ter perfil CLIENTE e outro TECNICO
@@ -507,6 +510,35 @@ model Address {
   createdAt    DateTime @default(now())
 
   serviceRequests ServiceRequest[] // Pedidos que usam este endereço como local do atendimento
+}
+
+// ==========================================
+// CHAT ENTRE CLIENTE E TÉCNICO
+// ==========================================
+
+model ChatRoom {
+  id            String        @id @default(uuid())
+  referenceId   String        // ID do ServiceRequest ou PmocRequest
+  referenceType String        // "SERVICE" | "PMOC"
+  clientId      String
+  client        User          @relation("ChatClient", fields: [clientId], references: [id])
+  technicianId  String
+  technician    User          @relation("ChatTechnician", fields: [technicianId], references: [id])
+  createdAt     DateTime      @default(now())
+  messages      ChatMessage[]
+
+  @@unique([referenceId, clientId, technicianId])
+}
+
+model ChatMessage {
+  id         String    @id @default(uuid())
+  roomId     String
+  room       ChatRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  senderId   String
+  sender     User      @relation("ChatSender", fields: [senderId], references: [id])
+  content    String
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
 }
 
 // ==========================================

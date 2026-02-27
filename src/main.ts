@@ -2,6 +2,8 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { join } from 'path';
 import * as fs from 'fs';
 import * as dotenv from 'dotenv';
 
@@ -9,7 +11,7 @@ dotenv.config();
 
 async function bootstrap() {
   const PORT = process.env.PORT || 3000;
-  let app;
+  let app: NestExpressApplication;
 
   // --- 1. CONFIGURAÇÃO DO SSL (HTTPS) OU HTTP ---
   if (process.env.ACTIVATE_SSL_CERTIFICATE === 'YES') {
@@ -19,17 +21,19 @@ async function bootstrap() {
         cert: fs.readFileSync(process.env.SSL_CERT || './secrets/fullchain.pem'),
       };
 
-      app = await NestFactory.create(AppModule, { httpsOptions });
+      app = await NestFactory.create<NestExpressApplication>(AppModule, { httpsOptions });
       console.log('🔒 HTTPS (SSL) Ativado no NestJS');
     } catch (error) {
       console.error('❌ Erro ao carregar certificados SSL:', error);
       process.exit(1);
     }
   } else {
-    // Modo HTTP Normal (Ideal para Ngrok)
-    app = await NestFactory.create(AppModule);
+    app = await NestFactory.create<NestExpressApplication>(AppModule);
     console.log('⚠️ Rodando em modo HTTP (Sem SSL)');
   }
+
+  // --- 1b. PASTA UPLOADS PÚBLICA (para URLs retornadas pelo POST /mobile/upload) ---
+  app.useStaticAssets(join(__dirname, '..', 'uploads'), { prefix: '/uploads/' });
 
   // --- 2. HABILITAR CORS (CRUCIAL PARA NGROK/MOBILE) ---
   app.enableCors({

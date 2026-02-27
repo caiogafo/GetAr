@@ -73,7 +73,7 @@ export class PmocService {
     }
   }
 
-  // 4. Técnico envia Proposta
+  // 4. Técnico envia Proposta (legado — pmocId no body)
   async makeOffer(data: any) {
     try {
       const offer = await this.prisma.pmocOffer.create({
@@ -86,6 +86,41 @@ export class PmocService {
         },
       });
       return { message: 'Proposta enviada!', offer };
+    } catch (error) {
+      throw new InternalServerErrorException('Erro ao enviar proposta.');
+    }
+  }
+
+  // 4b. Técnico envia Proposta (pmocId via path param)
+  async makeOfferById(pmocId: string, data: any) {
+    if (!data.technicianId) throw new BadRequestException('technicianId é obrigatório.');
+    if (!data.price) throw new BadRequestException('price é obrigatório.');
+
+    const pmoc = await this.prisma.pmocRequest.findUnique({ where: { id: pmocId } });
+    if (!pmoc) throw new NotFoundException('Solicitação PMOC não encontrada.');
+
+    try {
+      const offer = await this.prisma.pmocOffer.create({
+        data: {
+          pmocRequestId: pmocId,
+          technicianId: data.technicianId,
+          price: parseFloat(data.price),
+          description: data.description ?? null,
+          status: 'PENDING',
+        },
+      });
+      return {
+        message: 'Proposta enviada com sucesso',
+        offer: {
+          id: offer.id,
+          pmocId: offer.pmocRequestId,
+          technicianId: offer.technicianId,
+          price: offer.price,
+          description: offer.description,
+          status: offer.status,
+          createdAt: offer.createdAt,
+        },
+      };
     } catch (error) {
       throw new InternalServerErrorException('Erro ao enviar proposta.');
     }
