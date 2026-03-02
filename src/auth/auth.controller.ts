@@ -10,6 +10,9 @@ import {
   ResetPasswordDto,
   UpdatePasswordDto,
   UpdateProfileDto,
+  SocialLoginDto,
+  BiometricRegisterDto,
+  BiometricLoginDto,
 } from '../common/dto/auth.dto';
 import { JwtAuthGuard } from './jwt.guard';
 import { Request } from 'express';
@@ -87,6 +90,18 @@ export class AuthController {
     return this.authService.updatePassword(body);
   }
 
+  @Patch('profile/:id/password')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Alterar senha via perfil — alias para /change-password (requer senha atual)' })
+  async changePasswordByProfile(
+    @Body() body: { currentPassword: string; newPassword: string },
+    @Req() req: Request,
+  ) {
+    const userId = (req as any).user?.id;
+    return this.authService.changePassword(userId, body.currentPassword, body.newPassword);
+  }
+
   @Patch('change-password')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -114,6 +129,46 @@ export class AuthController {
   async getProfile(@Param('id') id: string) {
     return this.authService.getUserProfile(id);
   }
+
+  // ─── LOGIN SOCIAL ───────────────────────────────────────────────────────────
+
+  @Post('login/social')
+  @ApiOperation({
+    summary: 'Login via Google, Facebook ou Apple',
+    description:
+      'Recebe o ID do provedor social e o e-mail. Cria conta automaticamente se não existir, ou vincula à conta existente pelo e-mail.',
+  })
+  @ApiBody({ type: SocialLoginDto })
+  async loginWithSocial(@Body() body: SocialLoginDto) {
+    return this.authService.loginWithSocial(body);
+  }
+
+  // ─── BIOMETRIA ───────────────────────────────────────────────────────────────
+
+  @Post('biometric/register')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Registrar chave biométrica do dispositivo',
+    description: 'Salva a chave pública gerada pelo módulo de biometria do celular. Requer JWT.',
+  })
+  @ApiBody({ type: BiometricRegisterDto })
+  async registerBiometric(@Body() body: BiometricRegisterDto, @Req() req: Request) {
+    const userId = (req as any).user?.id ?? body.userId;
+    return this.authService.registerBiometric(userId, body.biometricKey);
+  }
+
+  @Post('biometric/login')
+  @ApiOperation({
+    summary: 'Login via biometria (digital/face)',
+    description: 'Valida a chave biométrica do dispositivo e retorna o JWT.',
+  })
+  @ApiBody({ type: BiometricLoginDto })
+  async loginWithBiometric(@Body() body: BiometricLoginDto) {
+    return this.authService.loginWithBiometric(body.userId, body.biometricKey);
+  }
+
+  // ─── PERFIL ──────────────────────────────────────────────────────────────────
 
   @Patch('profile/:id')
   @ApiOperation({ summary: 'Atualizar perfil do usuário' })

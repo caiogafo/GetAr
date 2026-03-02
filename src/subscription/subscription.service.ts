@@ -197,7 +197,42 @@ export class SubscriptionService {
     }
   }
 
-  // 6. Alterar Plano
+  // 6. Verificar acesso a uma feature pelo plano ativo
+  async checkFeatureAccess(userId: string, feature: string) {
+    const sub = await this.prisma.userSubscription.findUnique({
+      where: { userId },
+      include: { plan: true },
+    });
+
+    if (!sub || sub.status !== 'Ativo') {
+      return {
+        hasAccess: false,
+        reason: 'Sem assinatura ativa.',
+        plan: null,
+      };
+    }
+
+    const now = new Date();
+    if (sub.endDate && sub.endDate < now) {
+      return {
+        hasAccess: false,
+        reason: 'Assinatura expirada.',
+        plan: sub.plan?.name ?? null,
+      };
+    }
+
+    const features = (sub.plan?.features ?? '').split(',').map((f) => f.trim().toLowerCase());
+    const hasFeature = features.some((f) => f.includes(feature.toLowerCase()));
+
+    return {
+      hasAccess: hasFeature,
+      reason: hasFeature ? null : `Sua assinatura "${sub.plan?.name}" não inclui esta funcionalidade.`,
+      plan: sub.plan?.name ?? null,
+      features: sub.plan?.features ?? '',
+    };
+  }
+
+  // 7. Alterar Plano
   async changePlan(subscriptionId: string, newPlanId: string) {
     try {
       const sub = await this.prisma.userSubscription.findUnique({

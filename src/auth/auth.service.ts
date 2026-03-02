@@ -475,6 +475,126 @@ export class AuthService {
     return { message: 'Perfil atualizado!', user: updatedUser };
   }
 
+  // --- LOGIN SOCIAL (Google, Facebook, Apple) ---
+  async loginWithSocial(data: { provider: string; socialId: string; email: string; name?: string; photo?: string }) {
+    const { provider, socialId, email, name, photo } = data;
+
+    // 1. Busca por socialId + provider (usuário já vinculou antes)
+    let user = await this.prisma.user.findFirst({
+      where: { socialProvider: provider, socialId },
+    });
+
+    // 2. Se não achou pelo socialId, busca pelo e-mail
+    if (!user && email) {
+      user = await this.prisma.user.findUnique({ where: { email } });
+
+      if (user) {
+        // Vincula o provedor social à conta existente
+        user = await this.prisma.user.update({
+          where: { id: user.id },
+          data: { socialProvider: provider, socialId, isVerified: true },
+        });
+      }
+    }
+
+    // 3. Cria conta automaticamente se não existir
+    if (!user) {
+      if (!email) {
+        throw new BadRequestException('O provedor não retornou um e-mail. Cadastre-se manualmente.');
+      }
+
+      user = await this.prisma.user.create({
+        data: {
+          name: name || email.split('@')[0],
+          email,
+          document: `social-${provider}-${socialId}`,
+          phone: '',
+          cep: '',
+          address: '',
+          number: '',
+          neighborhood: '',
+          city: '',
+          state: '',
+          password: await bcrypt.hash(Math.random().toString(36), 10),
+          photo: photo ?? null,
+          role: 'CLIENTE',
+          isVerified: true,
+          socialProvider: provider,
+          socialId,
+        },
+      });
+
+      await this.prisma.profile.create({
+        data: {
+          userId: user.id,
+          role: 'CLIENTE',
+          isDefault: true,
+          name: user.name,
+          document: user.document,
+          photo: user.photo,
+          cep: '',
+          address: '',
+          number: '',
+          neighborhood: '',
+          city: '',
+          state: '',
+        },
+      });
+    }
+
+    const token = this.jwtService.sign({ id: user.id, role: user.role });
+
+    return {
+      message: 'Login realizado com sucesso!',
+      token,
+      isNewUser: !user.phone,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        photo: user.photo,
+        role: user.role,
+        isVerified: user.isVerified,
+      },
+    };
+  }
+
+  // --- BIOMETRIA: REGISTRAR CHAVE ---
+  async registerBiometric(userId: string, biometricKey: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Usuário não encontrado.');
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { biometricKey },
+    });
+
+    return { message: 'Biometria registrada com sucesso!' };
+  }
+
+  // --- BIOMETRIA: LOGIN ---
+  async loginWithBiometric(userId: string, biometricKey: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('Usuário não encontrado.');
+    if (!user.biometricKey) throw new UnauthorizedException('Biometria não cadastrada para este usuário.');
+    if (user.biometricKey !== biometricKey) throw new UnauthorizedException('Biometria inválida.');
+
+    const token = this.jwtService.sign({ id: user.id, role: user.role });
+
+    return {
+      message: 'Login por biometria realizado com sucesso!',
+      token,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        photo: user.photo,
+        role: user.role,
+        isVerified: user.isVerified,
+      },
+    };
+  }
+
   // --- RECUPERAÇÃO DE SENHA ---
 
   private readonly RESET_TOKEN_EXPIRY_MINUTES = 15;

@@ -1,11 +1,20 @@
-import { Controller, Get, Post, Body, Param, Query, Patch } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Query, Patch, UseGuards, Req } from '@nestjs/common';
 import { SubscriptionService } from './subscription.service';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { JwtAuthGuard } from '../auth/jwt.guard';
+import { SubscriptionGuard, RequirePlan } from '../common/guards/subscription.guard';
+import { Reflector } from '@nestjs/core';
+import { PrismaService } from '../prisma.service';
+import { Request } from 'express';
 
 @ApiTags('📱 MOBILE - PLANOS')
-@Controller('mobile') // Prefixo geral
+@Controller('mobile')
 export class SubscriptionController {
-  constructor(private readonly subscriptionService: SubscriptionService) {}
+  constructor(
+    private readonly subscriptionService: SubscriptionService,
+    private readonly reflector: Reflector,
+    private readonly prisma: PrismaService,
+  ) {}
 
   @Get('plans')
   @ApiOperation({ summary: 'Listar planos disponíveis (Básico, Business)' })
@@ -47,5 +56,22 @@ export class SubscriptionController {
     @Body() body: { planId: string },
   ) {
     return this.subscriptionService.changePlan(id, body.planId);
+  }
+
+  /**
+   * Verifica se o usuário logado tem acesso a uma feature específica.
+   * Usado pelo app para habilitar/desabilitar botões antes de navegar.
+   * Exemplo: GET /mobile/subscription/check-feature?feature=cashback
+   */
+  @Get('subscription/check-feature')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Verificar acesso a uma feature pelo plano ativo',
+    description: 'Retorna { hasAccess: boolean, reason, plan, features }. Use para bloquear funcionalidades no app.',
+  })
+  async checkFeatureAccess(@Req() req: Request, @Query('feature') feature: string) {
+    const userId = (req as any).user?.id;
+    return this.subscriptionService.checkFeatureAccess(userId, feature ?? '');
   }
 }

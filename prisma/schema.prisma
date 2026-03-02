@@ -87,6 +87,11 @@ model User {
   addresses         Address[]
   deviceToken       String?
   notifications     Notification[]
+
+  // --- LOGIN SOCIAL (Google, Facebook, Apple) ---
+  socialProvider    String?  // "google" | "facebook" | "apple"
+  socialId          String?  // ID retornado pelo provedor social
+  biometricKey      String?  // Chave pública do dispositivo (biometria)
   profiles          Profile[]
   chatRoomsAsClient     ChatRoom[] @relation("ChatClient")
   chatRoomsAsTechnician ChatRoom[] @relation("ChatTechnician")
