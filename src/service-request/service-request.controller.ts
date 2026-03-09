@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, Patch, Param, Query, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Query, UseGuards, Req, Header } from '@nestjs/common';
+import { StreamableFile } from '@nestjs/common';
 import { ServiceRequestService } from './service-request.service';
 import { ApiTags, ApiOperation, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt.guard';
@@ -96,9 +97,15 @@ export class ServiceRequestController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Listar serviços do cliente (meus pedidos)' })
-  async findAll(@Query('userId') userId: string) {
-    return this.serviceRequestService.findAllByUser(userId);
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Listar serviços do cliente (meus pedidos)',
+    description: 'Usa sempre o ID do JWT. O parâmetro ?userId=xxx é aceito como fallback mas o JWT tem prioridade.',
+  })
+  async findAll(@Query('userId') userId: string, @Req() req: Request) {
+    const tokenUserId = (req as any).user?.id;
+    return this.serviceRequestService.findAllByUser(tokenUserId || userId);
   }
 
   @Get('average-price')
@@ -150,6 +157,21 @@ export class ServiceRequestController {
       sampleSize: result.count,
       serviceType: type,
     };
+  }
+
+  @Get(':id/receipt/pdf')
+  @Header('Content-Type', 'application/pdf')
+  @Header('Content-Disposition', 'attachment; filename="recibo.pdf"')
+  @ApiOperation({
+    summary: 'Gerar recibo em PDF (botão "Gerar recibo" no app)',
+    description: 'Retorna o PDF para download. Só disponível para serviços com status Concluído.',
+  })
+  async getReceiptPdf(@Param('id') id: string): Promise<StreamableFile> {
+    const buffer = await this.serviceRequestService.getReceiptPdf(id);
+    return new StreamableFile(buffer, {
+      type: 'application/pdf',
+      disposition: 'attachment; filename="recibo.pdf"',
+    });
   }
 
   @Get(':id/receipt')

@@ -4,6 +4,7 @@ import { ApiTags, ApiOperation, ApiConsumes, ApiBody, ApiBearerAuth } from '@nes
 import { TechnicianService } from './technician.service';
 import { PrismaService } from '../prisma.service';
 import { JwtAuthGuard } from '../auth/jwt.guard';
+import { multerOptionsMultiple } from '../config/multer';
 
 @ApiTags('👷 MOBILE - TÉCNICOS')
 @Controller('mobile/technicians')
@@ -28,7 +29,7 @@ export class TechnicianController {
   @Patch('first-access/:userId')
   @ApiOperation({ summary: 'Salvar primeiro acesso (Bem-vindo) - categoria, descrição, até 5 fotos. Aceita JSON ou multipart (campo portfolio = mesmo upload da foto de perfil).' })
   @ApiConsumes('application/json', 'multipart/form-data')
-  @UseInterceptors(FilesInterceptor('portfolio', 5))
+  @UseInterceptors(FilesInterceptor('portfolio', 5, multerOptionsMultiple))
   async saveFirstAccess(
     @Param('userId') userId: string,
     @Body()
@@ -42,10 +43,24 @@ export class TechnicianController {
     try {
       const category = body.category;
       const workDescription = body.workDescription;
-      const portfolioUrls =
-        portfolioFiles && portfolioFiles.length > 0
-          ? portfolioFiles.map((f: any) => f.location || f.filename)
-          : (body.portfolioUrls ?? []);
+
+      let portfolioUrls: string[] = body.portfolioUrls ?? [];
+
+      if (portfolioFiles && portfolioFiles.length > 0) {
+        const mapped = portfolioFiles.map((f: any) => f.location || f.filename || null);
+
+        // Verifica se algum arquivo foi recebido mas não gerou URL (falha no upload para o storage)
+        const failedUploads = mapped.filter((url) => url == null);
+        if (failedUploads.length > 0) {
+          throw new Error(
+            `Falha no upload de ${failedUploads.length} foto(s) para o storage. ` +
+            `Verifique as credenciais AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY e AWS_BUCKET_NAME no .env.`,
+          );
+        }
+
+        portfolioUrls = mapped as string[];
+      }
+
       return await this.technicianService.saveFirstAccess(userId, {
         category: category ?? '',
         workDescription,

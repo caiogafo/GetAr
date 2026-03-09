@@ -18,15 +18,18 @@ const allowedMimes = [
   'image/heic',
   'image/heif',
   'image/x-png',
+  'image/*',
   'application/pdf',
+  'application/octet-stream',
 ];
 
 const fileFilter = (_req: any, file: any, cb: (e: Error | null, accept?: boolean) => void) => {
   const mime = (file.mimetype || '').toLowerCase().split(';')[0].trim();
-  if (allowedMimes.includes(mime)) {
+  // Aceita qualquer image/* (Android pode enviar image/* ou image/jpg sem subtipo exato)
+  if (allowedMimes.includes(mime) || mime.startsWith('image/')) {
     cb(null, true);
   } else {
-    cb(new Error(`Invalid file type: ${mime || '(vazio)'}`));
+    cb(new Error(`Tipo de arquivo não permitido: ${mime || '(vazio)'}. Envie uma imagem (jpeg, png, webp, etc).`));
   }
 };
 

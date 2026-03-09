@@ -1,6 +1,7 @@
 import { Injectable, InternalServerErrorException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { NotificationService } from '../notification/notification.service';
+import * as PDFDocument from 'pdfkit';
 
 @Injectable()
 export class ServiceRequestService {
@@ -120,6 +121,43 @@ export class ServiceRequestService {
         : [];
       const photoData = photoUrls.map((url: string) => ({ url: url.trim() }));
 
+      // Data/hora do serviço:
+      // - Se o app NÃO enviar scheduledDate/period/startTime, o backend assume "agora" no horário do servidor
+      //   e infere o período (Manhã/Tarde/Noite) com base na hora atual.
+      // - Isso permite que a tela de detalhes mostre dia/horário mesmo para pedidos On Demand.
+      let scheduledAt: Date | null = null;
+      let periodValue: string | null = null;
+      let startTimeValue: string | null = null;
+
+      if (scheduledDate) {
+        const parsed = new Date(scheduledDate);
+        scheduledAt = isNaN(parsed.getTime()) ? new Date() : parsed;
+        periodValue = period || null;
+        startTimeValue = startTime || null;
+      } else {
+        const now = new Date();
+        scheduledAt = now;
+        const hour = now.getHours();
+
+        if (period) {
+          periodValue = period;
+        } else if (hour < 12) {
+          periodValue = 'Manhã';
+        } else if (hour < 18) {
+          periodValue = 'Tarde';
+        } else {
+          periodValue = 'Noite';
+        }
+
+        if (startTime) {
+          startTimeValue = startTime;
+        } else {
+          const hh = String(now.getHours()).padStart(2, '0');
+          const mm = String(now.getMinutes()).padStart(2, '0');
+          startTimeValue = `${hh}:${mm}`;
+        }
+      }
+
       const service = await this.prisma.serviceRequest.create({
         data: {
           clientId,
@@ -130,6 +168,9 @@ export class ServiceRequestService {
           description: description || null,
           baseValue: serviceType.basePrice,
           status: 'Disponível',
+           scheduledDate: scheduledAt,
+           period: periodValue,
+           startTime: startTimeValue,
           biddingEndsAt: null,
           photos: { create: photoData },
         },
@@ -1086,6 +1127,63 @@ export class ServiceRequestService {
       invoiceNumber: service.invoiceNumber,
       invoiceUrl: service.invoiceUrl,
     };
+  }
+
+  /** Gera o recibo em PDF para download (botão "Gerar recibo" no app). */
+  async getReceiptPdf(id: string): Promise<Buffer> {
+    const data = await this.getReceipt(id);
+    if (!data.receiptAvailable) {
+      throw new BadRequestException('Recibo só está disponível para serviços concluídos.');
+    }
+
+    return new Promise((resolve, reject) => {
+      const doc = new (PDFDocument as any)({ size: 'A4', margin: 50 });
+      const chunks: Buffer[] = [];
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      const titulo = 'RECIBO DE ATENDIMENTO';
+      doc.fontSize(18).text(titulo, { align: 'center' });
+      doc.moveDown();
+      doc.fontSize(10);
+
+      const fmt = (v: any) => (v != null && v !== '' ? String(v) : '—');
+      const fmtDate = (d: Date | string | null) =>
+        d ? new Date(d).toLocaleDateString('pt-BR') + ' ' + new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
+      const fmtMoney = (n: number | null) => (n != null ? 'R$ ' + Number(n).toFixed(2).replace('.', ',') : '—');
+
+      doc.text(`Número do serviço: ${fmt(data.serviceNumberFormatted)}`);
+      doc.text(`Tipo: ${fmt(data.type)}`);
+      doc.text(`Data prevista: ${fmtDate(data.scheduledDate)}`);
+      if (data.period || data.startTime) doc.text(`Período / Horário: ${fmt(data.period)} ${fmt(data.startTime)}`.trim());
+      doc.text(`Valor: ${fmtMoney(data.price)}`);
+      doc.moveDown();
+
+      if (data.client) {
+        doc.text('Cliente:', { continued: false });
+        doc.text(`  ${fmt(data.client.name)}`);
+        doc.text(`  Endereço: ${fmt((data.client as any).addressLine)}`);
+        doc.text(`  Telefone: ${fmt(data.client.phone)}`);
+        doc.moveDown();
+      }
+
+      if (data.technician) {
+        doc.text('Técnico: ' + fmt(data.technician.name));
+        doc.moveDown();
+      }
+
+      if (data.payment) {
+        doc.text(`Forma de pagamento: ${fmt(data.payment.paymentMethod)}`);
+        doc.moveDown();
+      }
+
+      if (data.finishedAt) {
+        doc.text(`Data de conclusão: ${fmtDate(data.finishedAt)}`);
+      }
+
+      doc.end();
+    });
   }
 
   // 8. Finalizar Serviço (com valor final e serviço adicional – "Confirmar valor do serviço")

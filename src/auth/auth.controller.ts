@@ -1,6 +1,7 @@
 import { Controller, Post, Body, Patch, Get, Param, UseInterceptors, UploadedFile, BadRequestException, UseGuards, Req } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthService } from './auth.service';
+import { multerOptions } from '../config/multer';
 import { ApiTags, ApiOperation, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import {
   LoginDto,
@@ -25,7 +26,7 @@ export class AuthController {
   @Post('register')
   @ApiOperation({ summary: 'Registrar novo usuário' })
   @ApiConsumes('application/json', 'multipart/form-data')
-  @UseInterceptors(FileInterceptor('photo'))
+  @UseInterceptors(FileInterceptor('photo', multerOptions))
   async register(@Body() body: any, @UploadedFile() file?: Express.Multer.File) {
     return this.authService.register(body, file);
   }
@@ -173,7 +174,7 @@ export class AuthController {
   @Patch('profile/:id')
   @ApiOperation({ summary: 'Atualizar perfil do usuário' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('photo'))
+  @UseInterceptors(FileInterceptor('photo', multerOptions))
   @ApiBody({ type: UpdateProfileDto })
   async updateProfile(@Param('id') id: string, @Body() body: UpdateProfileDto, @UploadedFile() file: Express.Multer.File) {
     return this.authService.updateUserProfile(id, body, file);

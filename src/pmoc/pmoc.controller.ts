@@ -2,7 +2,7 @@ import { Controller, Get, Post, Body, Patch, Param, UseInterceptors, UploadedFil
 import { FilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { PmocService } from './pmoc.service';
 import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
-import { multerOptionsMultiple } from '../config/multer';
+import { multerOptions, multerOptionsMultiple } from '../config/multer';
 import { MulterExceptionFilter } from '../common/filters/multer-exception.filter';
 
 @ApiTags('📱 MOBILE - PMOC')
@@ -68,7 +68,7 @@ export class PmocController {
   @Patch('sign/:id')
   @ApiOperation({ summary: 'Assinatura Digital do Contrato' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('signature'))
+  @UseInterceptors(FileInterceptor('signature', multerOptions))
   async signContract(@Param('id') id: string, @UploadedFile() file: Express.Multer.File) {
     return this.pmocService.signContract(id, file);
   }

@@ -75,6 +75,16 @@ export class TechnicianService {
       throw new Error(`Categoria inválida. Use: ${TECHNICIAN_CATEGORIES.join(', ')}`);
     }
 
+    // Garante que nenhuma URL é undefined/null/vazia antes de salvar no banco
+    const validUrls = portfolioUrls.filter((url) => typeof url === 'string' && url.trim().length > 0);
+    if (portfolioUrls.length > 0 && validUrls.length !== portfolioUrls.length) {
+      const invalidCount = portfolioUrls.length - validUrls.length;
+      throw new Error(
+        `${invalidCount} foto(s) não geraram URL válida após o upload. ` +
+        `Verifique a configuração do storage (S3/local) e tente novamente.`,
+      );
+    }
+
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
@@ -86,9 +96,9 @@ export class TechnicianService {
 
       await tx.technicianPortfolioPhoto.deleteMany({ where: { userId } });
 
-      if (portfolioUrls.length > 0) {
+      if (validUrls.length > 0) {
         await tx.technicianPortfolioPhoto.createMany({
-          data: portfolioUrls.map((url, index) => ({
+          data: validUrls.map((url, index) => ({
             userId,
             url,
             order: index,
