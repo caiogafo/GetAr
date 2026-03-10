@@ -193,4 +193,39 @@ export class PmocService {
       throw new InternalServerErrorException('Erro ao salvar assinatura.');
     }
   }
+
+  // 8. Cancelar PMOC
+  async cancelPmoc(id: string, userId: string) {
+    if (!userId) throw new BadRequestException('Usuário autenticado é obrigatório.');
+
+    const pmoc = await this.prisma.pmocRequest.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        userId: true,
+        technicianId: true,
+        status: true,
+      },
+    });
+
+    if (!pmoc) throw new NotFoundException('PMOC não encontrado.');
+    if (pmoc.status === 'Cancelado') {
+      return { message: 'PMOC já estava cancelado.' };
+    }
+
+    const canCancel = pmoc.userId === userId || pmoc.technicianId === userId;
+    if (!canCancel) {
+      throw new BadRequestException('Você não tem permissão para cancelar este PMOC.');
+    }
+
+    const updated = await this.prisma.pmocRequest.update({
+      where: { id },
+      data: { status: 'Cancelado' },
+    });
+
+    return {
+      message: 'PMOC cancelado com sucesso.',
+      pmoc: updated,
+    };
+  }
 }

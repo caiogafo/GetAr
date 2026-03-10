@@ -1,9 +1,11 @@
-import { Controller, Get, Post, Body, Patch, Param, UseInterceptors, UploadedFiles, UploadedFile, UseFilters } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, UseInterceptors, UploadedFiles, UploadedFile, UseFilters, Delete, UseGuards, Req } from '@nestjs/common';
 import { FilesInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { PmocService } from './pmoc.service';
-import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { multerOptions, multerOptionsMultiple } from '../config/multer';
 import { MulterExceptionFilter } from '../common/filters/multer-exception.filter';
+import { JwtAuthGuard } from '../auth/jwt.guard';
+import { Request } from 'express';
 
 @ApiTags('📱 MOBILE - PMOC')
 @Controller('mobile/pmoc')
@@ -71,5 +73,17 @@ export class PmocController {
   @UseInterceptors(FileInterceptor('signature', multerOptions))
   async signContract(@Param('id') id: string, @UploadedFile() file: Express.Multer.File) {
     return this.pmocService.signContract(id, file);
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Cancelar PMOC',
+    description: 'Cancela a solicitação PMOC. Compatível com o contrato esperado pelo app: DELETE /mobile/pmoc/:id',
+  })
+  async cancelPmoc(@Param('id') id: string, @Req() req: Request) {
+    const userId = (req as any).user?.id;
+    return this.pmocService.cancelPmoc(id, userId);
   }
 }
