@@ -174,6 +174,7 @@ export class AdminService {
           city: true,
           state: true,
           isVerified: true,
+          isActive: true,
           createdAt: true,
         },
         orderBy: { name: 'asc' },
@@ -218,6 +219,7 @@ export class AdminService {
         city: true,
         state: true,
         addressNickname: true,
+        isActive: true,
         createdAt: true,
       },
     });
@@ -254,6 +256,23 @@ export class AdminService {
       })),
       contratosPmoc,
     };
+  }
+
+  /**
+   * Ativar/desativar cliente (gerencial – toggle na tela de detalhes).
+   */
+  async updateClient(id: string, data: { isActive?: boolean }) {
+    const user = await this.prisma.user.findUnique({
+      where: { id, role: 'CLIENTE' },
+    });
+    if (!user) return null;
+    if (data.isActive !== undefined) {
+      await this.prisma.user.update({
+        where: { id },
+        data: { isActive: !!data.isActive },
+      });
+    }
+    return this.getClientById(id);
   }
 
   /**
@@ -546,6 +565,109 @@ export class AdminService {
         rejectionReason: reason,
       },
     });
+  }
+
+  // ========== SOLICITAÇÕES AVULSAS (ON DEMAND / AGENDADO) ==========
+
+  /**
+   * Lista de solicitações avulsas (ServiceRequest – não PMOC). Gerencial – tela Avulsas.
+   */
+  async getServiceRequests(options: {
+    search?: string;
+    status?: string;
+    page?: number;
+    limit?: number;
+  } = {}) {
+    const { search, status, page = 1, limit = 10 } = options;
+    const skip = (page - 1) * limit;
+
+    const where: any = {};
+    if (search && search.trim()) {
+      where.OR = [
+        { type: { contains: search.trim() } },
+        { client: { name: { contains: search.trim() } } },
+        { client: { email: { contains: search.trim() } } },
+        { client: { document: { contains: search.trim() } } },
+      ];
+    }
+    if (status && status.trim()) {
+      where.status = status.trim();
+    }
+
+    const [rows, total] = await Promise.all([
+      this.prisma.serviceRequest.findMany({
+        where,
+        include: {
+          client: { select: { id: true, name: true, email: true } },
+          technician: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.serviceRequest.count({ where }),
+    ]);
+
+    const data = rows.map((s) => ({
+      id: s.id,
+      idCurto: s.id.slice(0, 8).padStart(8, '0'),
+      dataAbertura: s.createdAt,
+      cliente: s.client ? { id: s.client.id, name: s.client.name, email: s.client.email } : null,
+      servico: s.type,
+      status: s.status,
+      prioridade: ['Aceito', 'Em Andamento'].includes(s.status) ? 'Alta' : 'Normal',
+      valor: s.price ?? s.value ?? null,
+      tecnico: s.technician ? { id: s.technician.id, name: s.technician.name } : null,
+    }));
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  /**
+   * Detalhes de uma solicitação avulsa (ServiceRequest) por ID.
+   */
+  async getServiceRequestById(id: string) {
+    const s = await this.prisma.serviceRequest.findUnique({
+      where: { id },
+      include: {
+        client: {
+          select: {
+            id: true,
+            name: true,
+            document: true,
+            email: true,
+            phone: true,
+            cep: true,
+            address: true,
+            number: true,
+            complement: true,
+            neighborhood: true,
+            city: true,
+            state: true,
+          },
+        },
+        technician: { select: { id: true, name: true, photo: true, phone: true } },
+        serviceAddress: true,
+        offers: { include: { technician: { select: { id: true, name: true, photo: true } } } },
+        photos: true,
+      },
+    });
+    if (!s) return null;
+    return {
+      ...s,
+      idCurto: s.id.slice(0, 8).padStart(8, '0'),
+      cliente: s.client,
+      prestador: s.technician,
+      enderecoServico: s.serviceAddress,
+      orcamentos: s.offers,
+      fotos: s.photos,
+    };
   }
 
   // ========== PMOC GERENCIAL ==========

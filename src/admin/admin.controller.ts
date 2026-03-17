@@ -1,6 +1,6 @@
-import { Controller, Get, Post, Patch, Param, Body, Query, NotFoundException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body, Query, NotFoundException, UseGuards } from '@nestjs/common';
 import { AdminService } from './admin.service';
-import { ApiTags, ApiOperation, ApiQuery, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiQuery, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import {
   CreateTechnicianDto,
   UpdateTechnicianDto,
@@ -10,9 +10,13 @@ import {
   CreateServiceTypeDto,
   UpdateServiceTypeDto,
 } from '../common/dto/admin.dto';
+import { JwtAuthGuard } from '../auth/jwt.guard';
+import { AdminGuard } from './admin.guard';
 
 @ApiTags('👮 PAINEL ADMIN')
 @Controller('admin')
+@UseGuards(JwtAuthGuard, AdminGuard)
+@ApiBearerAuth()
 export class AdminController {
   constructor(private readonly adminService: AdminService) {}
 
@@ -52,6 +56,15 @@ export class AdminController {
   @ApiOperation({ summary: 'Detalhes do usuário/cliente (endereço, solicitações, contratos PMOC)' })
   async getClientById(@Param('id') id: string) {
     const client = await this.adminService.getClientById(id);
+    if (!client) throw new NotFoundException('Cliente não encontrado.');
+    return client;
+  }
+
+  @Patch('clients/:id')
+  @ApiOperation({ summary: 'Atualizar cliente (toggle Ativo/Desativado)' })
+  @ApiBody({ schema: { type: 'object', properties: { isActive: { type: 'boolean' } } } })
+  async updateClient(@Param('id') id: string, @Body() body: { isActive?: boolean }) {
+    const client = await this.adminService.updateClient(id, body);
     if (!client) throw new NotFoundException('Cliente não encontrado.');
     return client;
   }
@@ -118,6 +131,36 @@ export class AdminController {
   @ApiBody({ type: UpdateTechnicianDto })
   async updateTechnician(@Param('id') id: string, @Body() body: UpdateTechnicianDto) {
     return this.adminService.updateTechnician(id, body);
+  }
+
+  // ========== SOLICITAÇÕES AVULSAS ==========
+
+  @Get('requests/avulsas')
+  @ApiOperation({ summary: 'Lista de solicitações avulsas (busca, status, paginação)' })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async getServiceRequests(
+    @Query('search') search?: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.adminService.getServiceRequests({
+      search,
+      status,
+      page: page ? parseInt(page, 10) : undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+    });
+  }
+
+  @Get('requests/avulsas/:id')
+  @ApiOperation({ summary: 'Detalhes de uma solicitação avulsa' })
+  async getServiceRequestById(@Param('id') id: string) {
+    const request = await this.adminService.getServiceRequestById(id);
+    if (!request) throw new NotFoundException('Solicitação não encontrada.');
+    return request;
   }
 
   // ========== PMOC GERENCIAL ==========

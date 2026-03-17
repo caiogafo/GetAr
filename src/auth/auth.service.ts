@@ -271,13 +271,21 @@ export class AuthService {
 
   // --- LOGIN ---
   async login(data: any) {
-    const { email, password } = data;
+    const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+    const password = data.password;
+
+    // DEBUG login (remover depois que o front estiver ok)
+    console.log('[LOGIN] Recebido:', { email, passwordPresent: !!password, bodyKeys: data ? Object.keys(data) : [] });
+
+    if (!email) throw new UnauthorizedException('E-mail ou senha incorretos.');
 
     const user = await this.prisma.user.findUnique({ where: { email } });
+    console.log('[LOGIN] Usuário encontrado:', user ? `${user.email} role=${user.role}` : 'não');
 
     if (!user) throw new UnauthorizedException('E-mail ou senha incorretos.');
 
     const passwordMatch = await bcrypt.compare(password, user.password);
+    console.log('[LOGIN] Senha confere:', passwordMatch);
 
     if (!passwordMatch) throw new UnauthorizedException('E-mail ou senha incorretos.');
 

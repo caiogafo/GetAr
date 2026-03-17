@@ -762,8 +762,27 @@ export class ServiceRequestService {
       });
       if (!service) throw new NotFoundException('Serviço não encontrado.');
 
-      // Validar que o serviço pode ser cancelado (Disponível = On Demand sem técnico; Aceito; Em Andamento)
-      const cancellable = ['Disponível', 'Aceito', 'Em Andamento'].includes(service.status);
+      const cancelledBy = data?.cancelledBy;
+      if (!cancelledBy) {
+        throw new BadRequestException('Campo "cancelledBy" é obrigatório (TECNICO ou CLIENTE).');
+      }
+
+      const isClient = cancelledBy === 'CLIENTE';
+      const isTechnician = cancelledBy === 'TECNICO';
+
+      // Regras de cancelamento:
+      // - CLIENTE: pode cancelar livremente enquanto o atendimento não começou
+      //            (status iniciais, antes de "Em Andamento"/"Concluído"/"Cancelado").
+      // - TÉCNICO: mantém a regra anterior (pode cancelar até "Em Andamento").
+      const earlyStatusesForClient = ['Disponível', 'Aceito', 'Aguardando Orçamentos', 'Pendente'];
+      let cancellable = false;
+
+      if (isClient) {
+        cancellable = earlyStatusesForClient.includes(service.status);
+      } else if (isTechnician) {
+        cancellable = ['Disponível', 'Aceito', 'Em Andamento'].includes(service.status);
+      }
+
       if (!cancellable) {
         throw new BadRequestException(
           'Este serviço não pode ser cancelado no status atual.',

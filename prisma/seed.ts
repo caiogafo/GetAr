@@ -66,6 +66,28 @@ async function main() {
   });
   console.log('Usuário criado (técnico):', tecnico.email);
 
+  // Administrador (painel web gerencial – só este role pode acessar /admin)
+  const admin = await prisma.user.upsert({
+    where: { email: 'admin@getair.com' },
+    update: { password: senhaPadrao, role: 'ADMIN' },
+    create: {
+      role: 'ADMIN',
+      name: 'Admin Get Air',
+      document: '00000000191',
+      email: 'admin@getair.com',
+      phone: '11900000000',
+      password: senhaPadrao,
+      isVerified: true,
+      cep: '01310100',
+      address: 'Avenida Paulista',
+      number: '1',
+      neighborhood: 'Bela Vista',
+      city: 'São Paulo',
+      state: 'SP',
+    },
+  });
+  console.log('Usuário criado (admin):', admin.email);
+
   // Backfill: garantir que todo User tenha pelo menos um Profile
   const users = await prisma.user.findMany();
   for (const user of users) {

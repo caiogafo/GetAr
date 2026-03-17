@@ -23,6 +23,12 @@ import { Request } from 'express';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Get('ping')
+  @ApiOperation({ summary: 'Teste de conectividade – confirma que está falando com o backend GetAir' })
+  ping() {
+    return { ok: true, message: 'GetAir API', loginPath: 'POST /mobile/login' };
+  }
+
   @Post('register')
   @ApiOperation({ summary: 'Registrar novo usuário' })
   @ApiConsumes('application/json', 'multipart/form-data')
