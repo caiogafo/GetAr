@@ -16,9 +16,16 @@ async function bootstrap() {
   // --- 1. CONFIGURAÇÃO DO SSL (HTTPS) OU HTTP ---
   if (process.env.ACTIVATE_SSL_CERTIFICATE === 'YES') {
     try {
+      const caPath = process.env.SSL_CA;
+
       const httpsOptions = {
         key: fs.readFileSync(process.env.SSL_KEY || './secrets/privkey.pem'),
         cert: fs.readFileSync(process.env.SSL_CERT || './secrets/fullchain.pem'),
+        ...(caPath
+          ? {
+              ca: fs.readFileSync(caPath),
+            }
+          : {}),
       };
 
       app = await NestFactory.create<NestExpressApplication>(AppModule, { httpsOptions });

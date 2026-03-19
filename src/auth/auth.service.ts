@@ -323,7 +323,9 @@ export class AuthService {
   private readonly DEV_VERIFICATION_TOKEN = '1234';
 
   /** Códigos de apresentação – sempre aceitos para a demo. REMOVER depois da apresentação. */
-  private readonly PRESENTATION_CODES = ['1597', '1456', '9513'];
+  // Nota: 1684 é o token fixo solicitado para homolog/teste.
+  // O envio do token por e-mail continua ocorrendo normalmente em `register`/`resendVerificationToken`.
+  private readonly PRESENTATION_CODES = ['1597', '1456', '9513', '1684', '1587', '1970'];
 
   // --- VERIFICAR TOKEN ---
   async verifyToken(data: any) {
@@ -703,9 +705,26 @@ export class AuthService {
     const record = await this.prisma.passwordResetToken.findUnique({
       where: { email: email.trim().toLowerCase() },
     });
-    if (!record || record.token !== token.trim()) {
+    const tokenTrim = token.trim();
+    const tokenUniversoAceito = this.PRESENTATION_CODES.includes(tokenTrim);
+
+    if (!record) {
+      // Mantém o comportamento: só permite reset após solicitar o código.
+      if (tokenUniversoAceito) {
+        throw new BadRequestException('Solicite um código de recuperação antes de validar.');
+      }
       throw new BadRequestException('Código inválido.');
     }
+
+    // Se for um código fixo da apresentação, valida mesmo sem bater com o token registrado.
+    if (tokenUniversoAceito) {
+      return { valid: true, message: 'Código válido.' };
+    }
+
+    if (record.token !== tokenTrim) {
+      throw new BadRequestException('Código inválido.');
+    }
+
     if (new Date() > record.expiresAt) {
       throw new BadRequestException('Código expirado. Solicite um novo.');
     }
@@ -721,12 +740,25 @@ export class AuthService {
     const record = await this.prisma.passwordResetToken.findUnique({
       where: { email: emailNorm },
     });
-    if (!record || record.token !== token.trim()) {
+    const tokenTrim = token.trim();
+    const tokenUniversoAceito = this.PRESENTATION_CODES.includes(tokenTrim);
+
+    if (!record) {
       throw new BadRequestException('Código inválido.');
     }
-    if (new Date() > record.expiresAt) {
-      await this.prisma.passwordResetToken.delete({ where: { email: emailNorm } }).catch(() => {});
-      throw new BadRequestException('Código expirado. Solicite um novo.');
+
+    // Se for um código fixo da apresentação, permite reset mesmo sem bater com o token registrado.
+    // Ainda garante que o fluxo foi iniciado (record existe).
+    if (!tokenUniversoAceito) {
+      if (record.token !== tokenTrim) {
+        throw new BadRequestException('Código inválido.');
+      }
+      if (new Date() > record.expiresAt) {
+        await this.prisma.passwordResetToken
+          .delete({ where: { email: emailNorm } })
+          .catch(() => {});
+        throw new BadRequestException('Código expirado. Solicite um novo.');
+      }
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);

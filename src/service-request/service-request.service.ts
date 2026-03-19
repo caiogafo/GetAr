@@ -2,6 +2,7 @@ import { Injectable, InternalServerErrorException, NotFoundException, BadRequest
 import { PrismaService } from '../prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import * as PDFDocument from 'pdfkit';
+import { presignIfS3Url } from '../config/s3-presign';
 
 @Injectable()
 export class ServiceRequestService {
@@ -490,6 +491,17 @@ export class ServiceRequestService {
         },
       });
       if (!service) throw new NotFoundException('Serviço não encontrado');
+
+      // Se os links de fotos vieram de S3 e o bucket não for público,
+      // o app não consegue baixar (AccessDenied). Então retornamos URLs pré-assinadas com TTL.
+      if (Array.isArray(service.photos) && service.photos.length > 0) {
+        service.photos = await Promise.all(
+          service.photos.map(async (p: any) => {
+            if (!p?.url || typeof p.url !== 'string') return p;
+            return { ...p, url: await presignIfS3Url(p.url) };
+          }),
+        );
+      }
 
       // Buscar oferta aceita para pegar o comentário
       const acceptedOffer = service.offers.find((offer) => offer.status === 'Aceito');
