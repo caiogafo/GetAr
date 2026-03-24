@@ -4,6 +4,11 @@ uploads/*
 !uploads/.gitkeep
 dist
 swagger.json
+*.tsbuildinfo
+
+# SQLite local (Prisma) — não versionar
+prisma/*.db
+prisma/*.db-journal
 
 # Documentação local (não sobe para o GitHub)
 docs/
