@@ -12,11 +12,15 @@ npm run start:dev
 
 ## Build / produção
 
+O **Prisma** não entra no `npm run build` — só o Nest (`nest build`). O client do Prisma é gerado no **`postinstall`** (`npm install` / `npm ci`).
+
 ```bash
-npm ci
-npm run build          # prisma generate + nest build
+npm ci                 # roda postinstall → prisma generate
+npm run build          # só nest build
 npm run start:prod
 ```
+
+Se o pipeline usar `npm ci --ignore-scripts`, rode antes do build: `npm run db:generate`.
 
 ## Banco (Prisma)
 
@@ -29,4 +33,4 @@ npm run start:prod
 | `npm run db:seed` | Roda `prisma/seed.ts` |
 | `npm run db:studio` | Interface visual do banco |
 
-O `postinstall` roda `prisma generate` após `npm install` para o client existir antes de subir o Nest.
+O `postinstall` roda `prisma generate` após `npm install`/`npm ci` (exceto se `--ignore-scripts`).
