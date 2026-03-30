@@ -17,25 +17,37 @@ export class SubscriptionController {
   ) {}
 
   @Get('plans')
-  @ApiOperation({ summary: 'Listar planos disponíveis (Básico, Business)' })
+  @ApiOperation({
+    summary: 'Listar planos disponíveis (Básico, Business)',
+    description: 'Query opcional `role` para filtrar planos por perfil (cliente/técnico) quando aplicável.',
+  })
   async getPlans(@Query('role') role?: string) {
     return this.subscriptionService.getPlans(role);
   }
 
   @Post('subscribe')
-  @ApiOperation({ summary: 'Assinar um plano' })
+  @ApiOperation({
+    summary: 'Assinar um plano',
+    description: 'Body: `userId`, `planId`, opcional `autoRenew`. Cria ou renova vínculo de assinatura.',
+  })
   async subscribe(@Body() body: { userId: string; planId: string; autoRenew?: boolean }) {
     return this.subscriptionService.subscribe(body);
   }
 
   @Get('subscription/:userId')
-  @ApiOperation({ summary: 'Ver meu plano e histórico de assinaturas (com validação automática de expiração)' })
+  @ApiOperation({
+    summary: 'Ver meu plano e histórico de assinaturas (com validação automática de expiração)',
+    description: 'Retorna plano ativo, datas e histórico; expirações são validadas no serviço.',
+  })
   async getMySubscription(@Param('userId') userId: string) {
     return this.subscriptionService.getMySubscription(userId);
   }
 
   @Patch('subscription/:id')
-  @ApiOperation({ summary: 'Atualizar assinatura (autoRenew, status)' })
+  @ApiOperation({
+    summary: 'Atualizar assinatura (autoRenew, status)',
+    description: 'Atualização parcial da assinatura pelo ID do registro de assinatura.',
+  })
   async updateSubscription(
     @Param('id') id: string,
     @Body() body: { autoRenew?: boolean; status?: string },
@@ -44,13 +56,19 @@ export class SubscriptionController {
   }
 
   @Patch('subscription/:id/cancel')
-  @ApiOperation({ summary: 'Cancelar assinatura' })
+  @ApiOperation({
+    summary: 'Cancelar assinatura',
+    description: 'Cancela a renovação automática ou encerra o plano conforme regra de negócio implementada.',
+  })
   async cancelSubscription(@Param('id') id: string) {
     return this.subscriptionService.cancelSubscription(id);
   }
 
   @Patch('subscription/:id/change-plan')
-  @ApiOperation({ summary: 'Alterar plano da assinatura' })
+  @ApiOperation({
+    summary: 'Alterar plano da assinatura',
+    description: 'Body com `planId` do novo plano. Migra features e cobrança conforme serviço.',
+  })
   async changePlan(
     @Param('id') id: string,
     @Body() body: { planId: string },

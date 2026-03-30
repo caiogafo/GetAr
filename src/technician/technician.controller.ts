@@ -15,19 +15,30 @@ export class TechnicianController {
   ) {}
 
   @Get('categories')
-  @ApiOperation({ summary: 'Listar categorias para técnico (tela Bem-vindo) - Pintar, Manutenção' })
+  @ApiOperation({
+    summary: 'Listar categorias para técnico (tela Bem-vindo) - Pintar, Manutenção',
+    description: 'Categorias fixas/cadastradas para o onboarding do técnico (primeiro acesso).',
+  })
   getCategories() {
     return this.technicianService.getCategories();
   }
 
   @Get('first-access/:userId')
-  @ApiOperation({ summary: 'Obter dados do primeiro acesso do técnico (categoria, descrição, portfólio)' })
+  @ApiOperation({
+    summary: 'Obter dados do primeiro acesso do técnico (categoria, descrição, portfólio)',
+    description: 'Carrega estado salvo do wizard “Bem-vindo” para edição ou retomada.',
+  })
   async getFirstAccessProfile(@Param('userId') userId: string) {
     return this.technicianService.getFirstAccessProfile(userId);
   }
 
   @Patch('first-access/:userId')
-  @ApiOperation({ summary: 'Salvar primeiro acesso (Bem-vindo) - categoria, descrição, até 5 fotos. Aceita JSON ou multipart (campo portfolio = mesmo upload da foto de perfil).' })
+  @ApiOperation({
+    summary:
+      'Salvar primeiro acesso (Bem-vindo) - categoria, descrição, até 5 fotos. Aceita JSON ou multipart (campo portfolio = mesmo upload da foto de perfil).',
+    description:
+      'Envie até 5 arquivos no campo `portfolio` ou `portfolioUrls` já hospedadas. Requer AWS configurada se upload for para S3.',
+  })
   @ApiConsumes('application/json', 'multipart/form-data')
   @UseInterceptors(FilesInterceptor('portfolio', 5, multerOptionsMultiple))
   async saveFirstAccess(
@@ -73,13 +84,19 @@ export class TechnicianController {
   }
 
   @Get('dashboard/:userId')
-  @ApiOperation({ summary: 'Dashboard Home técnico - orçamentos pendentes, agendados, finalizados no mês' })
+  @ApiOperation({
+    summary: 'Dashboard Home técnico - orçamentos pendentes, agendados, finalizados no mês',
+    description: 'KPIs da home do app técnico: contadores do mês corrente e resumo operacional.',
+  })
   async getDashboard(@Param('userId') userId: string) {
     return this.technicianService.getDashboard(userId);
   }
 
   @Get('services/orcamentos')
-  @ApiOperation({ summary: 'Lista de serviços disponíveis para orçamento (tela Lista - aba Orçamentos)' })
+  @ApiOperation({
+    summary: 'Lista de serviços disponíveis para orçamento (tela Lista - aba Orçamentos)',
+    description: 'Obrigatório `technicianId`. Opcional `lat`/`lng` para ordenar ou filtrar por proximidade.',
+  })
   async getAvailableServicesList(
     @Query('technicianId') technicianId: string,
     @Query('lat') lat?: string,
@@ -91,13 +108,19 @@ export class TechnicianController {
   }
 
   @Get('services/agendados')
-  @ApiOperation({ summary: 'Serviços agendados do técnico (tela Lista - aba Agendados)' })
+  @ApiOperation({
+    summary: 'Serviços agendados do técnico (tela Lista - aba Agendados)',
+    description: 'Query `technicianId` obrigatória. Retorna serviços com data/hora confirmada.',
+  })
   async getScheduledServices(@Query('technicianId') technicianId: string) {
     return this.technicianService.getScheduledServicesForTechnician(technicianId);
   }
 
   @Get('services/finalizados')
-  @ApiOperation({ summary: 'Serviços finalizados do técnico (tela Lista - cards Finalizado)' })
+  @ApiOperation({
+    summary: 'Serviços finalizados do técnico (tela Lista - cards Finalizado)',
+    description: 'Histórico recente de concluídos para o técnico informado.',
+  })
   async getCompletedServices(@Query('technicianId') technicianId: string) {
     return this.technicianService.getCompletedServicesForTechnician(technicianId);
   }
@@ -105,6 +128,7 @@ export class TechnicianController {
   @Get('activity/summary')
   @ApiOperation({
     summary: 'Atividades/pedidos – aba Serviços: ganhos do mês (brutos/líquidos) + meus últimos serviços',
+    description: 'Parâmetros `month` e `year` definem o período; padrão mês atual.',
   })
   async getActivitySummary(
     @Query('technicianId') technicianId: string,
@@ -119,6 +143,7 @@ export class TechnicianController {
   @Get('activity/encerrados')
   @ApiOperation({
     summary: 'Atividades/pedidos – aba Encerrados: serviços concluídos com filtro período + total ganhos',
+    description: 'Filtro opcional `month`/`year`; sem filtro usa comportamento padrão do serviço.',
   })
   async getClosedServices(
     @Query('technicianId') technicianId: string,
@@ -136,6 +161,7 @@ export class TechnicianController {
   @ApiOperation({
     summary:
       'Atividades/pedidos – aba Histórico: serviços com displayStatus (Aberto, Cancelado, Recusado, Finalizado)',
+    description: 'Query `limit` opcional (padrão 50). Lista mista de status para linha do tempo.',
   })
   async getActivityHistory(
     @Query('technicianId') technicianId: string,
@@ -149,6 +175,8 @@ export class TechnicianController {
   @ApiOperation({
     summary:
       'Serviços disponíveis no mapa (só na área visível). Use viewport (swLat, swLng, neLat, neLng) ou centro+raio.',
+    description:
+      'Ou retângulo (`swLat`, `swLng`, `neLat`, `neLng`) ou círculo (`lat`, `lng`, `radiusKm`). Sempre informe `technicianId`.',
   })
   async getAvailableOnMap(
     @Query('technicianId') technicianId: string,
@@ -180,7 +208,10 @@ export class TechnicianController {
   @Get(':id/public-profile')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Perfil público do técnico — avaliações, total de serviços, estrelas' })
+  @ApiOperation({
+    summary: 'Perfil público do técnico — avaliações, total de serviços, estrelas',
+    description: 'Visão que o cliente vê ao escolher técnico: média de estrelas, contagem e comentários.',
+  })
   async getPublicProfile(@Param('id') id: string) {
     try {
       return await this.technicianService.getPublicProfile(id);
@@ -191,13 +222,19 @@ export class TechnicianController {
   }
 
   @Get('nearby')
-  @ApiOperation({ summary: 'Listar técnicos próximos (com lat/long)' })
+  @ApiOperation({
+    summary: 'Listar técnicos próximos (com lat/long)',
+    description: 'Implementação atual pode retornar lista genérica — validar query params no serviço.',
+  })
   async getNearby() {
     return this.technicianService.getNearbyTechs();
   }
 
   @Patch('update-company/:userId')
-  @ApiOperation({ summary: 'Atualizar dados PJ/MEI (Tela de Cadastro)' })
+  @ApiOperation({
+    summary: 'Atualizar dados PJ/MEI (Tela de Cadastro)',
+    description: 'Persiste CNPJ, razão social, nome fantasia e representante legal sem alterar status de documentos.',
+  })
   async updateCompanyData(
     @Param('userId') userId: string,
     @Body() data: { 
@@ -223,7 +260,11 @@ export class TechnicianController {
   }
 
   @Patch('upload-docs/:userId')
-  @ApiOperation({ summary: 'Enviar links dos documentos (CNH, etc) e enviar para análise' })
+  @ApiOperation({
+    summary: 'Enviar links dos documentos (CNH, etc) e enviar para análise',
+    description:
+      'Body com URLs já hospedadas (`cnhUrl`, `residenceUrl`, `criminalUrl`, `logoUrl`). Define `documentStatus` para PENDING para fila do admin.',
+  })
   async uploadDocs(
     @Param('userId') userId: string,
     @Body() data: { 

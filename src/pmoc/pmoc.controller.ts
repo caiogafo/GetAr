@@ -13,13 +13,21 @@ export class PmocController {
   constructor(private readonly pmocService: PmocService) {}
 
   @Post('step1')
-  @ApiOperation({ summary: 'Criar solicitação PMOC - Etapa 1' })
+  @ApiOperation({
+    summary: 'Criar solicitação PMOC - Etapa 1',
+    description:
+      'Abre o contrato PMOC com dados iniciais (cliente, equipamentos, endereço, etc.). O fluxo continua em `PATCH step2/:id` com fotos e observações.',
+  })
   async createStep1(@Body() body: any) {
     return this.pmocService.createInitial(body);
   }
 
   @Patch('step2/:id')
-  @ApiOperation({ summary: 'Finalizar solicitação PMOC - Etapa 2 (multipart: observations + photos)' })
+  @ApiOperation({
+    summary: 'Finalizar solicitação PMOC - Etapa 2 (multipart: observations + photos)',
+    description:
+      'Até 10 fotos no campo `photos`. Texto em `observations`. Após isso o PMOC pode aparecer no mural para técnicos.',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -38,37 +46,55 @@ export class PmocController {
   }
 
   @Get('available')
-  @ApiOperation({ summary: 'Mural de oportunidades PMOC disponíveis' })
+  @ApiOperation({
+    summary: 'Mural de oportunidades PMOC disponíveis',
+    description: 'Lista PMOCs abertos para técnicos enviarem propostas (antes da aceitação pelo cliente).',
+  })
   async getAvailable() {
     return this.pmocService.getAvailable();
   }
 
   @Post('offer')
-  @ApiOperation({ summary: 'Técnico envia proposta para PMOC (legado — use /:id/offer)' })
+  @ApiOperation({
+    summary: 'Técnico envia proposta para PMOC (legado — use /:id/offer)',
+    description: 'Mantido por compatibilidade. Preferir `POST /mobile/pmoc/:id/offer` com ID no path.',
+  })
   async makeOffer(@Body() body: any) {
     return this.pmocService.makeOffer(body);
   }
 
   @Post(':id/offer')
-  @ApiOperation({ summary: 'Técnico envia proposta para PMOC (pmocId via path)' })
+  @ApiOperation({
+    summary: 'Técnico envia proposta para PMOC (pmocId via path)',
+    description: 'Envia valores e condições da proposta. Body conforme serviço (valor, prazo, observações).',
+  })
   async makeOfferById(@Param('id') id: string, @Body() body: any) {
     return this.pmocService.makeOfferById(id, body);
   }
 
   @Get(':id/offers')
-  @ApiOperation({ summary: 'Cliente vê propostas para seu PMOC' })
+  @ApiOperation({
+    summary: 'Cliente vê propostas para seu PMOC',
+    description: 'Lista todas as ofertas recebidas para o contrato `:id` antes de aceitar uma.',
+  })
   async getOffers(@Param('id') id: string) {
     return this.pmocService.getOffers(id);
   }
 
   @Patch('accept/:offerId')
-  @ApiOperation({ summary: 'Cliente aceita proposta PMOC' })
+  @ApiOperation({
+    summary: 'Cliente aceita proposta PMOC',
+    description: 'Aceita uma oferta específica; demais ficam inválidas e o fluxo segue para pagamento/assinatura.',
+  })
   async acceptOffer(@Param('offerId') offerId: string) {
     return this.pmocService.acceptOffer(offerId);
   }
 
   @Patch('sign/:id')
-  @ApiOperation({ summary: 'Assinatura Digital do Contrato' })
+  @ApiOperation({
+    summary: 'Assinatura Digital do Contrato',
+    description: 'Upload multipart com campo `signature` (imagem da assinatura). Formaliza o contrato PMOC.',
+  })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('signature', multerOptions))
   async signContract(@Param('id') id: string, @UploadedFile() file: Express.Multer.File) {

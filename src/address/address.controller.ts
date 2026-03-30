@@ -12,21 +12,30 @@ export class AddressController {
   constructor(private readonly addressService: AddressService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Listar endereços do usuário' })
+  @ApiOperation({
+    summary: 'Listar endereços do usuário',
+    description: 'Todos os endereços do usuário do JWT (cliente), incluindo flags de padrão.',
+  })
   async findAll(@Req() req: Request) {
     const userId = (req as any).user?.id;
     return this.addressService.findAll(userId);
   }
 
   @Post()
-  @ApiOperation({ summary: 'Adicionar novo endereço' })
+  @ApiOperation({
+    summary: 'Adicionar novo endereço',
+    description: 'Cria endereço vinculado ao usuário; campos típicos: rua, número, cidade, CEP, lat/lng.',
+  })
   async create(@Body() body: any, @Req() req: Request) {
     const userId = (req as any).user?.id;
     return this.addressService.create({ ...body, userId });
   }
 
   @Patch('set-default')
-  @ApiOperation({ summary: 'Definir endereço como padrão' })
+  @ApiOperation({
+    summary: 'Definir endereço como padrão',
+    description: 'Body: `userId` e `addressId`. O JWT tem prioridade sobre `userId` quando presente.',
+  })
   async setDefault(@Body() body: { userId: string; addressId: string }, @Req() req: Request) {
     const tokenUserId = (req as any).user?.id;
     return this.addressService.setAsDefault(tokenUserId || body.userId, body.addressId);
@@ -56,7 +65,10 @@ export class AddressController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Deletar endereço' })
+  @ApiOperation({
+    summary: 'Deletar endereço',
+    description: 'Remove o endereço pelo ID. Validar regras se for o único ou padrão.',
+  })
   async remove(@Param('id') id: string) {
     return this.addressService.remove(id);
   }

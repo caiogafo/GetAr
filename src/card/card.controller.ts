@@ -12,14 +12,20 @@ export class CardController {
   constructor(private readonly cardService: CardService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Listar cartões salvos do usuário' })
+  @ApiOperation({
+    summary: 'Listar cartões salvos do usuário',
+    description: 'Retorna cartões tokenizados do usuário do JWT (últimos dígitos, bandeira, etc.).',
+  })
   async findAll(@Req() req: Request) {
     const userId = (req as any).user?.id;
     return this.cardService.findAll(userId);
   }
 
   @Post()
-  @ApiOperation({ summary: 'Salvar novo cartão' })
+  @ApiOperation({
+    summary: 'Salvar novo cartão',
+    description: 'Persiste referência segura do cartão (`token`, últimos dígitos, bandeira, validade). Não armazenar PAN completo.',
+  })
   async create(
     @Body() body: { lastFour: string; brand: string; holderName: string; expiryDate: string; token: string },
     @Req() req: Request,
@@ -29,7 +35,10 @@ export class CardController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Remover cartão salvo' })
+  @ApiOperation({
+    summary: 'Remover cartão salvo',
+    description: 'Remove o cartão `:id` se pertencer ao usuário autenticado.',
+  })
   async remove(@Param('id') id: string, @Req() req: Request) {
     const userId = (req as any).user?.id;
     return this.cardService.remove(userId, id);

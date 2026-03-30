@@ -8,7 +8,11 @@ export class PaymentController {
   constructor(private readonly paymentService: PaymentService) {}
 
   @Post('payments/process')
-  @ApiOperation({ summary: 'Processar pagamento (Gera Link MP)' })
+  @ApiOperation({
+    summary: 'Processar pagamento (Gera Link MP)',
+    description:
+      'Cria preferência/checkout no Mercado Pago. Informe `serviceId` OU `pmocId`, `amount`, `email` e opcionalmente `backUrls` / `appScheme` para deep link. Retorna URL ou dados do checkout.',
+  })
   @ApiBody({
     schema: {
       type: 'object',
@@ -37,13 +41,21 @@ export class PaymentController {
   }
 
   @Post('cards')
-  @ApiOperation({ summary: 'Salvar novo cartão' })
+  @ApiOperation({
+    summary: 'Salvar novo cartão',
+    description:
+      'Atualmente retorna **501 Not Implemented** — o salvamento de cartão fica a cargo do fluxo do Mercado Pago no app. Ver `PaymentService.saveCard`.',
+  })
   async saveCard() {
     return this.paymentService.saveCard();
   }
 
   @Get('cards/:userId')
-  @ApiOperation({ summary: 'Listar cartões do usuário' })
+  @ApiOperation({
+    summary: 'Listar cartões do usuário',
+    description:
+      'Stub: retorna array vazio. Para cartões persistidos use `GET /mobile/cards` (módulo de cartões com JWT).',
+  })
   async getUserCards(@Param('userId') userId: string) {
     return this.paymentService.getUserCards(userId);
   }

@@ -90,7 +90,10 @@ export class ServiceRequestController {
   @Get('technician/:technicianId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Listar pedidos aceitos pelo técnico (meus atendimentos)' })
+  @ApiOperation({
+    summary: 'Listar pedidos aceitos pelo técnico (meus atendimentos)',
+    description: 'Usa o ID do JWT quando disponível; lista serviços em que o técnico já está vinculado.',
+  })
   async findAllByTechnician(@Param('technicianId') technicianId: string, @Req() req: Request) {
     const tokenId = (req as any).user?.id;
     return this.serviceRequestService.findAllByTechnician(tokenId || technicianId);
@@ -111,6 +114,8 @@ export class ServiceRequestController {
   @Get('average-price')
   @ApiOperation({
     summary: 'Média de preço do tipo de serviço na região (alias: use /price-average)',
+    description:
+      'Parâmetro obrigatório `type`. Opcional: cidade/estado ou bloco geográfico `lat`+`lng`+`radiusKm` e `limit` de amostras.',
   })
   async getAveragePrice(
     @Query('type') type: string,
@@ -138,6 +143,8 @@ export class ServiceRequestController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Média de preço por região (Android). Params: type, lat, lng, radiusKm',
+    description:
+      'Resposta padronizada `{ average, sampleSize, serviceType }`. Raio padrão 30 km se lat/lng informados.',
   })
   async getPriceAverage(
     @Query('type') type: string,
@@ -177,6 +184,7 @@ export class ServiceRequestController {
   @Get(':id/receipt')
   @ApiOperation({
     summary: 'Dados para "Detalhes do atendimento" e "Gerar recibo" (número, endereço, telefone, forma de pagamento, documentos)',
+    description: 'JSON com todos os campos para montar a tela de recibo e conferência antes do PDF.',
   })
   async getReceipt(@Param('id') id: string) {
     return this.serviceRequestService.getReceipt(id);
@@ -186,13 +194,18 @@ export class ServiceRequestController {
   @ApiOperation({
     summary:
       'Detalhes de um serviço. Use ?technicianId=xxx para técnico: endereço mascarado até aprovação.',
+    description:
+      'Inclui status, ofertas, participantes e regras de privacidade de endereço para técnico em determinados status.',
   })
   async findOne(@Param('id') id: string, @Query('technicianId') technicianId?: string) {
     return this.serviceRequestService.findOne(id, technicianId);
   }
 
   @Get(':serviceId/offers')
-  @ApiOperation({ summary: 'Listar orçamentos de um serviço' })
+  @ApiOperation({
+    summary: 'Listar orçamentos de um serviço',
+    description: 'Todas as propostas (bids) de técnicos para o serviço agendado/on demand.',
+  })
   async findOffers(@Param('serviceId') serviceId: string) {
     return this.serviceRequestService.findOffers(serviceId);
   }
@@ -200,7 +213,10 @@ export class ServiceRequestController {
   @Post(':serviceId/offer')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Técnico envia orçamento (bid) para o serviço' })
+  @ApiOperation({
+    summary: 'Técnico envia orçamento (bid) para o serviço',
+    description: 'Body: `value`, opcional `comment`. O técnico é obtido do JWT (`technicianId` no body pode ser sobrescrito).',
+  })
   async createOffer(
     @Param('serviceId') serviceId: string,
     @Body() body: { technicianId: string; value: number; comment?: string },
@@ -211,7 +227,10 @@ export class ServiceRequestController {
   }
 
   @Patch('accept/:offerId')
-  @ApiOperation({ summary: 'Aceitar orçamento (cliente)' })
+  @ApiOperation({
+    summary: 'Aceitar orçamento (cliente)',
+    description: 'Cliente escolhe um bid; os demais são invalidados e o serviço avança no fluxo (agendamento/pagamento).',
+  })
   async acceptOffer(@Param('offerId') offerId: string) {
     return this.serviceRequestService.acceptOffer(offerId);
   }
@@ -219,7 +238,10 @@ export class ServiceRequestController {
   @Patch('offers/:offerId/cancel')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Técnico cancela/retira o orçamento (antes do cliente aceitar)' })
+  @ApiOperation({
+    summary: 'Técnico cancela/retira o orçamento (antes do cliente aceitar)',
+    description: 'Somente o técnico dono do bid pode cancelar enquanto o cliente não aceitou.',
+  })
   async cancelOffer(
     @Param('offerId') offerId: string,
     @Req() req: Request,
@@ -231,6 +253,7 @@ export class ServiceRequestController {
   @Patch('cancel/:id')
   @ApiOperation({
     summary: 'Cancelar serviço (técnico/cliente). Body: cancellationReason, cancelledBy (TECNICO|CLIENTE)',
+    description: 'Registra motivo e quem cancelou para métricas e possível reembolso conforme política.',
   })
   async cancel(
     @Param('id') id: string,
