@@ -1,9 +1,39 @@
 import { Injectable, InternalServerErrorException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { presignIfS3Url } from '../config/s3-presign';
 
 @Injectable()
 export class PmocService {
   constructor(private prisma: PrismaService) {}
+
+  private async mapPhotoUrl(url: string, baseUrl?: string): Promise<string> {
+    if (!url) return url;
+
+    // URL já absoluta (ex.: S3). Se for privada, tenta pré-assinar.
+    if (/^https?:\/\//i.test(url)) {
+      return presignIfS3Url(url);
+    }
+
+    const safeBase = (baseUrl || '').replace(/\/+$/, '');
+    if (url.startsWith('/uploads/')) return `${safeBase}${url}`;
+    if (url.startsWith('uploads/')) return `${safeBase}/${url}`;
+    return `${safeBase}/uploads/${url}`;
+  }
+
+  private async mapPmocPhotos<T extends { photos?: Array<{ url: string }> }>(
+    pmoc: T,
+    baseUrl?: string,
+  ): Promise<T> {
+    if (!Array.isArray(pmoc?.photos) || pmoc.photos.length === 0) return pmoc;
+
+    const photos = await Promise.all(
+      pmoc.photos.map(async (p) => ({
+        ...p,
+        url: await this.mapPhotoUrl(p.url, baseUrl),
+      })),
+    );
+    return { ...pmoc, photos };
+  }
 
   // 1. Passo 1: Criar solicitação (Rascunho)
   async createInitial(data: any) {
@@ -31,7 +61,12 @@ export class PmocService {
   }
 
   // 2. Passo 2: Finalizar (Uploads)
-  async finishRequest(id: string, observations: string, files: Array<Express.Multer.File>) {
+  async finishRequest(
+    id: string,
+    observations: string,
+    files: Array<Express.Multer.File>,
+    baseUrl?: string,
+  ) {
     try {
       // Salva as fotos, se houver
       if (files && files.length > 0) {
@@ -52,22 +87,24 @@ export class PmocService {
         include: { photos: true },
       });
 
-      return { message: 'Solicitação PMOC enviada!', pmoc };
+      const mappedPmoc = await this.mapPmocPhotos(pmoc, baseUrl);
+      return { message: 'Solicitação PMOC enviada!', pmoc: mappedPmoc };
     } catch (error) {
       throw new InternalServerErrorException('Erro ao finalizar PMOC.');
     }
   }
 
   // 3. Mural de PMOCs
-  async getAvailable() {
+  async getAvailable(baseUrl?: string) {
     try {
-      return await this.prisma.pmocRequest.findMany({
+      const pmocs = await this.prisma.pmocRequest.findMany({
         where: { status: 'Pendente' },
         include: {
           photos: true,
           user: { select: { name: true } },
         },
       });
+      return Promise.all(pmocs.map((p) => this.mapPmocPhotos(p, baseUrl)));
     } catch (error) {
       throw new InternalServerErrorException('Erro ao buscar oportunidades.');
     }

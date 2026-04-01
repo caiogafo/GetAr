@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { toPublicUploadUrl } from '../common/url.util';
 
 /** Categorias disponíveis para técnico no primeiro acesso (tela Bem-vindo). */
 export const TECHNICIAN_CATEGORIES = ['Pintar', 'Manutenção'] as const;
@@ -189,7 +190,7 @@ export class TechnicianService {
     const services = await this.prisma.serviceRequest.findMany({
       where: {
         technicianId: null,
-        status: { in: ['Aguardando Orçamentos', 'Pendente'] },
+        status: { in: ['Aguardando Orçamentos', 'Pendente', 'Disponível'] },
       },
       include: {
         client: {
@@ -206,14 +207,30 @@ export class TechnicianService {
             longitude: true,
           },
         },
+        serviceAddress: {
+          select: {
+            latitude: true,
+            longitude: true,
+            street: true,
+            number: true,
+            complement: true,
+            neighborhood: true,
+            city: true,
+            state: true,
+          },
+        },
         photos: { select: { id: true, url: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
 
-    const withCoords = services.filter(
-      (s) => s.client.latitude != null && s.client.longitude != null,
-    );
+    const withCoords = services
+      .map((s) => {
+        const lat = s.serviceAddress?.latitude ?? s.client.latitude;
+        const lng = s.serviceAddress?.longitude ?? s.client.longitude;
+        return { ...s, _mapLat: lat, _mapLng: lng, client: this.enrichClientWithAddress(s as any) };
+      })
+      .filter((s: any) => s._mapLat != null && s._mapLng != null);
 
     // 1) Filtro por viewport (área que o técnico está vendo no mapa)
     if (options?.viewport) {
@@ -223,10 +240,10 @@ export class TechnicianService {
       const minLng = Math.min(swLng, neLng);
       const maxLng = Math.max(swLng, neLng);
       return withCoords.filter((s) => {
-        const lat = s.client.latitude!;
-        const lng = s.client.longitude!;
+        const lat = s._mapLat!;
+        const lng = s._mapLng!;
         return lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
-      });
+      }).map(({ _mapLat, _mapLng, ...rest }: any) => rest);
     }
 
     // 2) Filtro por centro + raio (alternativa)
@@ -236,14 +253,14 @@ export class TechnicianService {
         const dist = this._haversineKm(
           options.lat!,
           options.lng!,
-          s.client.latitude!,
-          s.client.longitude!,
+          s._mapLat!,
+          s._mapLng!,
         );
         return dist <= radiusKm;
-      });
+      }).map(({ _mapLat, _mapLng, ...rest }: any) => rest);
     }
 
-    return withCoords;
+    return withCoords.map(({ _mapLat, _mapLng, ...rest }: any) => rest);
   }
 
   /**
@@ -258,7 +275,7 @@ export class TechnicianService {
     const services = await this.prisma.serviceRequest.findMany({
       where: {
         technicianId: null,
-        status: { in: ['Aguardando Orçamentos', 'Pendente'] },
+        status: { in: ['Aguardando Orçamentos', 'Pendente', 'Disponível'] },
       },
       include: {
         client: {
@@ -657,9 +674,7 @@ export class TechnicianService {
       // Formata a URL da foto se necessário
       const formattedTechs = techs.map((tech) => ({
         ...tech,
-        photoUrl: tech.photo && !tech.photo.startsWith('http')
-          ? `http://localhost:3000/uploads/${tech.photo}`
-          : tech.photo,
+        photoUrl: toPublicUploadUrl(tech.photo),
       }));
 
       return formattedTechs;

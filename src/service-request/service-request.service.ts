@@ -609,7 +609,7 @@ export class ServiceRequestService {
     if (!service) throw new NotFoundException('Serviço não encontrado.');
     if (service.technicianId != null)
       throw new BadRequestException('Este serviço já possui técnico definido.');
-    if (service.status !== 'Aguardando Orçamentos' && service.status !== 'Pendente')
+    if (!['Aguardando Orçamentos', 'Pendente', 'Disponível'].includes(service.status))
       throw new BadRequestException('Este serviço não está mais aceitando orçamentos.');
     if (service.biddingEndsAt && service.biddingEndsAt < new Date())
       throw new BadRequestException('O prazo para enviar orçamento expirou.');

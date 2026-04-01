@@ -4,6 +4,7 @@ import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { Request } from 'express';
 import { multerOptions } from '../config/multer';
 import { MulterExceptionFilter } from '../common/filters/multer-exception.filter';
+import { toPublicUploadUrl } from '../common/url.util';
 
 /** Arquivo do Multer pode vir do S3 (location) ou disco (filename). */
 interface MulterFileWithLocation extends Express.Multer.File {
@@ -40,9 +41,7 @@ export class UploadController {
       throw new BadRequestException('Nenhum arquivo enviado. Use o campo "file" no multipart.');
     }
     // S3 (multer-s3) preenche file.location com a URL pública
-    const url =
-      (file as MulterFileWithLocation).location ||
-      `${req.protocol}://${req.get('host')}/uploads/${file.filename}`;
+    const url = (file as MulterFileWithLocation).location || toPublicUploadUrl(file.filename, req) || '';
     return { url };
   }
 }

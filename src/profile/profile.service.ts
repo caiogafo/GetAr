@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { toPublicUploadUrl } from '../common/url.util';
 
 @Injectable()
 export class ProfileService {
@@ -7,12 +8,7 @@ export class ProfileService {
 
   /** Formata um perfil para resposta (photoUrl, profileType, documentFormatted, birthDateFormatted). Opcional: user para incluir email/phone. */
   formatProfile(profile: any, user?: { email?: string; phone?: string }) {
-    let photoUrl = null;
-    if (profile.photo) {
-      photoUrl = profile.photo.startsWith('http')
-        ? profile.photo
-        : `http://localhost:3000/uploads/${profile.photo}`;
-    }
+    const photoUrl = toPublicUploadUrl(profile.photo);
     const doc = (profile.document ?? '').replace(/\D/g, '');
     const documentFormatted =
       doc.length === 11

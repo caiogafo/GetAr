@@ -6,6 +6,7 @@ import { multerOptions, multerOptionsMultiple } from '../config/multer';
 import { MulterExceptionFilter } from '../common/filters/multer-exception.filter';
 import { JwtAuthGuard } from '../auth/jwt.guard';
 import { Request } from 'express';
+import { getPublicBaseUrl } from '../common/url.util';
 
 @ApiTags('📱 MOBILE - PMOC')
 @Controller('mobile/pmoc')
@@ -40,9 +41,15 @@ export class PmocController {
   })
   @UseFilters(MulterExceptionFilter)
   @UseInterceptors(FilesInterceptor('photos', 10, multerOptionsMultiple))
-  async finishStep2(@Param('id') id: string, @Body() body: any, @UploadedFiles() files?: Array<Express.Multer.File>) {
+  async finishStep2(
+    @Param('id') id: string,
+    @Body() body: any,
+    @UploadedFiles() files?: Array<Express.Multer.File>,
+    @Req() req?: Request,
+  ) {
     const observations = typeof body?.observations === 'string' ? body.observations : (Array.isArray(body?.observations) ? body.observations?.[0] : '') ?? '';
-    return this.pmocService.finishRequest(id, observations, files ?? []);
+    const baseUrl = getPublicBaseUrl(req);
+    return this.pmocService.finishRequest(id, observations, files ?? [], baseUrl);
   }
 
   @Get('available')
@@ -50,8 +57,9 @@ export class PmocController {
     summary: 'Mural de oportunidades PMOC disponíveis',
     description: 'Lista PMOCs abertos para técnicos enviarem propostas (antes da aceitação pelo cliente).',
   })
-  async getAvailable() {
-    return this.pmocService.getAvailable();
+  async getAvailable(@Req() req?: Request) {
+    const baseUrl = getPublicBaseUrl(req);
+    return this.pmocService.getAvailable(baseUrl);
   }
 
   @Post('offer')

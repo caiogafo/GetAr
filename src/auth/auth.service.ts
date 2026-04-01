@@ -5,6 +5,7 @@ import { ProfileService } from '../profile/profile.service';
 import * as bcrypt from 'bcrypt';
 import * as nodemailer from 'nodemailer';
 import axios from 'axios';
+import { toPublicUploadUrl } from '../common/url.util';
 
 /** Timeout para envio de email: resposta ao usuário em no máximo ~15s. */
 const EMAIL_SEND_TIMEOUT_MS = 12000;
@@ -446,10 +447,7 @@ export class AuthService {
     const defaultProfile = await this.profileService.getDefaultByUserId(user.id);
     if (defaultProfile) return defaultProfile;
     // Legado: usuário sem perfil na tabela Profile (formato antigo)
-    let photoUrl = null;
-    if (user.photo) {
-      photoUrl = user.photo.startsWith('http') ? user.photo : `http://localhost:3000/uploads/${user.photo}`;
-    }
+    const photoUrl = toPublicUploadUrl(user.photo);
     const doc = (user.document ?? '').replace(/\D/g, '');
     const documentFormatted =
       doc.length === 11 ? doc.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
